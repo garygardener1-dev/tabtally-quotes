@@ -1,0 +1,987 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ExternalLink, WifiOff } from 'lucide-react';
+import type {
+  AppData,
+  BusinessProfile,
+  Client,
+  CloudStatus,
+  GoogleDriveSettings,
+  Invoice,
+  LineItem,
+  NavTab,
+  Quote,
+  QuoteStatus,
+  ToastItem,
+} from './types';
+import {
+  createSampleClients,
+  createSampleInvoices,
+  createSampleQuotes,
+  FREE_DOCUMENT_LIMIT,
+} from './data/sampleData';
+import {
+  buildBackupPayload,
+  countUserDocuments,
+  downloadBackupFile,
+  getBackupSizeKb,
+  loadAppData,
+  saveAppData,
+  validateBackupPayload,
+} from './services/storage';
+import {
+  downloadDriveBackup,
+  getEffectiveGoogleClientId,
+  requestGoogleDriveToken,
+  revokeGoogleDriveToken,
+  uploadDriveBackup,
+  type DriveSession,
+} from './services/googleDrive';
+import { generateAndDownloadPdf } from './services/pdfGenerator';
+import { generateId, todayISO } from './utils/calculations';
+import { Header } from './components/Header';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { QuotesListView } from './components/QuotesListView';
+import { QuoteBuilder } from './components/QuoteBuilder';
+import { QuoteDetail } from './components/QuoteDetail';
+import { InvoicesListView } from './components/InvoicesListView';
+import { InvoiceDetail } from './components/InvoiceDetail';
+import { ClientsView } from './components/ClientsView';
+import { SettingsView } from './components/SettingsView';
+import { UpgradeModal } from './components/UpgradeModal';
+import { InstallModal } from './components/InstallModal';
+import { ToastContainer } from './components/ToastContainer';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+type ScreenView =
+  | { type: 'list' }
+  | { type: 'quote-builder'; quote: Quote | null; initialClient?: Client | null }
+  | { type: 'quote-detail'; quoteId: string }
+  | { type: 'invoice-detail'; invoiceId: string };
+
+export default function App() {
+  const [data, setData] = useState<AppData>(() => loadAppData());
+  const [activeTab, setActiveTab] = useState<NavTab>('quotes');
+  const [screen, setScreen] = useState<ScreenView>({ type: 'list' });
+
+  // Modals
+  const [upgradeModal, setUpgradeModal] = useState<{
+    open: boolean;
+    reason?: string;
+  }>({ open: false });
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+
+  // PWA Install State
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+
+  // Network & Cloud Sync State
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [driveSession, setDriveSession] = useState<DriveSession | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>('disconnected');
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
+  // Toasts
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
+  const autoSyncTimerRef = useRef<number | null>(null);
+
+  const notify = useCallback(
+    (type: ToastItem['type'], title: string, message?: string) => {
+      const id = generateId('toast');
+      setToasts((prev) => [...prev.slice(-3), { id, type, title, message }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4500);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Persist to localStorage on every state change
+  useEffect(() => {
+    saveAppData(data);
+  }, [data]);
+
+  // Handle ?pro=true URL unlock parameter on mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('pro')?.toLowerCase() === 'true') {
+      setData((prev) => {
+        if (prev.isPro) return prev;
+        return { ...prev, isPro: true };
+      });
+      notify(
+        'success',
+        'TabTally Pro Unlocked!',
+        'Unlimited documents, custom logo upload, Google Drive sync, and clean PDFs are now active.'
+      );
+      params.delete('pro');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [notify]);
+
+  // Monitor online/offline status
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCloudStatus((prev) =>
+        prev === 'offline' ? (driveSession ? 'connected' : 'disconnected') : prev
+      );
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setCloudStatus('offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [driveSession]);
+
+  // Capture PWA beforeinstallprompt and detect standalone mode
+  useEffect(() => {
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    setIsStandalone(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setDeferredPrompt(null);
+      setIsStandalone(true);
+      notify('success', 'App Installed', 'TabTally Quotes has been added to your device.');
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, [notify]);
+
+  const usedDocs = useMemo(() => countUserDocuments(data), [data]);
+  const backupSizeKb = useMemo(() => getBackupSizeKb(data), [data]);
+  const unpaidInvoiceCount = useMemo(
+    () => data.invoices.filter((i) => i.status !== 'Paid').length,
+    [data.invoices]
+  );
+
+  const isDriveConnected = Boolean(
+    driveSession && driveSession.expiresAt > Date.now()
+  );
+
+  // Silent Auto-Backup trigger for Google Drive
+  const scheduleSilentAutoBackup = useCallback(
+    (nextData: AppData) => {
+      if (
+        !nextData.isPro ||
+        !nextData.googleDrive.autoSync ||
+        !navigator.onLine ||
+        !driveSession ||
+        driveSession.expiresAt <= Date.now()
+      ) {
+        return;
+      }
+
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+
+      autoSyncTimerRef.current = window.setTimeout(async () => {
+        setCloudStatus('syncing');
+        setCloudError(null);
+        try {
+          const payload = buildBackupPayload(nextData);
+          const result = await uploadDriveBackup(driveSession.accessToken, payload);
+          setData((prev) => ({
+            ...prev,
+            googleDrive: {
+              ...prev.googleDrive,
+              lastBackedUpAt: result.modifiedTime,
+              lastBackupSizeKb: result.sizeKb,
+            },
+          }));
+          setCloudStatus('connected');
+        } catch (err) {
+          if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+            setDriveSession(null);
+            setCloudStatus('error');
+            setCloudError('Google session expired. Sign in again in Settings to resume sync.');
+          } else {
+            setCloudStatus('error');
+            setCloudError(
+              err instanceof Error ? err.message : 'Auto-backup to Google Drive failed.'
+            );
+          }
+        }
+      }, 900);
+    },
+    [driveSession]
+  );
+
+  const openUpgrade = useCallback((reason?: string) => {
+    setUpgradeModal({ open: true, reason });
+  }, []);
+
+  const handleUnlockPro = useCallback(() => {
+    setData((prev) => ({ ...prev, isPro: true }));
+    notify(
+      'success',
+      'Welcome to TabTally Pro!',
+      'Unlimited quotes & invoices, logo branding, Google Drive sync, and clean PDFs are unlocked.'
+    );
+  }, [notify]);
+
+  // Tab navigation
+  const handleSelectTab = (tab: NavTab) => {
+    setActiveTab(tab);
+    setScreen({ type: 'list' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Document creation limit check
+  const ensureCanCreateDocument = useCallback(
+    (actionLabel: string): boolean => {
+      if (data.isPro) return true;
+      if (usedDocs >= FREE_DOCUMENT_LIMIT) {
+        openUpgrade(
+          `You've reached the Free Tier limit of ${FREE_DOCUMENT_LIMIT} documents (${usedDocs}/${FREE_DOCUMENT_LIMIT}). Upgrade to TabTally Pro to ${actionLabel}.`
+        );
+        return false;
+      }
+      return true;
+    },
+    [data.isPro, usedDocs, openUpgrade]
+  );
+
+  const handleStartNewQuote = (initialClient?: Client | null) => {
+    if (!ensureCanCreateDocument('create unlimited quotes & invoices')) return;
+    setActiveTab('quotes');
+    setScreen({ type: 'quote-builder', quote: null, initialClient });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveQuote = (quote: Quote, isNew: boolean) => {
+    const now = new Date().toISOString();
+    let savedQuote = quote;
+
+    setData((prev) => {
+      // Auto-save / update client directory
+      const existingClient = prev.clients.find(
+        (c) =>
+          (quote.clientId && c.id === quote.clientId) ||
+          c.name.trim().toLowerCase() === quote.clientName.trim().toLowerCase()
+      );
+
+      let nextClients = prev.clients;
+      let resolvedClientId = existingClient?.id;
+
+      if (existingClient) {
+        nextClients = prev.clients.map((c) =>
+          c.id === existingClient.id
+            ? {
+                ...c,
+                name: quote.clientName,
+                email: quote.clientEmail || c.email,
+                phone: quote.clientPhone || c.phone,
+                address: quote.serviceAddress || c.address,
+                updatedAt: now,
+              }
+            : c
+        );
+      } else {
+        resolvedClientId = generateId('client');
+        const newClient: Client = {
+          id: resolvedClientId,
+          name: quote.clientName,
+          email: quote.clientEmail,
+          phone: quote.clientPhone,
+          address: quote.serviceAddress,
+          createdAt: now,
+          updatedAt: now,
+          isSample: false,
+        };
+        nextClients = [newClient, ...prev.clients];
+      }
+
+      savedQuote = { ...quote, clientId: resolvedClientId };
+
+      const nextQuotes = isNew
+        ? [savedQuote, ...prev.quotes]
+        : prev.quotes.map((q) => (q.id === savedQuote.id ? savedQuote : q));
+
+      const nextData: AppData = {
+        ...prev,
+        clients: nextClients,
+        quotes: nextQuotes,
+        nextQuoteSeq: isNew ? prev.nextQuoteSeq + 1 : prev.nextQuoteSeq,
+      };
+
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    setActiveTab('quotes');
+    setScreen({ type: 'quote-detail', quoteId: savedQuote.id });
+    notify(
+      'success',
+      isNew ? `Quote #${savedQuote.number} created` : `Quote #${savedQuote.number} updated`,
+      'Saved locally and client details synced to directory.'
+    );
+  };
+
+  const handleQuoteStatusChange = (quoteId: string, status: QuoteStatus) => {
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        quotes: prev.quotes.map((q) =>
+          q.id === quoteId ? { ...q, status, updatedAt: new Date().toISOString() } : q
+        ),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+  };
+
+  const handleDeleteQuote = (quoteId: string) => {
+    const target = data.quotes.find((q) => q.id === quoteId);
+    if (!target) return;
+    if (!window.confirm(`Delete Quote #${target.number}? This cannot be undone.`)) {
+      return;
+    }
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        quotes: prev.quotes.filter((q) => q.id !== quoteId),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+    setScreen({ type: 'list' });
+    notify('info', `Quote #${target.number} deleted`);
+  };
+
+  const handleConvertQuoteToInvoice = (
+    quote: Quote,
+    selectedItems: LineItem[],
+    dueDate: string
+  ) => {
+    if (!ensureCanCreateDocument('convert quotes into unlimited invoices')) return;
+
+    const now = new Date().toISOString();
+    const invoiceNumber = `INV-${data.nextInvoiceSeq}`;
+    const newInvoice: Invoice = {
+      id: generateId('inv'),
+      number: invoiceNumber,
+      sourceQuoteId: quote.id,
+      sourceQuoteNumber: quote.number,
+      clientId: quote.clientId,
+      clientName: quote.clientName,
+      clientEmail: quote.clientEmail,
+      clientPhone: quote.clientPhone,
+      serviceAddress: quote.serviceAddress,
+      issueDate: todayISO(),
+      dueDate,
+      status: 'Unpaid',
+      items: selectedItems.map((it) => ({ ...it, id: generateId('inv_item') })),
+      taxLabel: quote.taxLabel,
+      taxRate: quote.taxRate,
+      currency: quote.currency,
+      notes: data.business.defaultInvoiceNotes || quote.notes,
+      isSample: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        invoices: [newInvoice, ...prev.invoices],
+        nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+        quotes: prev.quotes.map((q) =>
+          q.id === quote.id
+            ? {
+                ...q,
+                status: 'Converted',
+                convertedInvoiceId: newInvoice.id,
+                convertedInvoiceNumber: newInvoice.number,
+                updatedAt: now,
+              }
+            : q
+        ),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    setActiveTab('invoices');
+    setScreen({ type: 'invoice-detail', invoiceId: newInvoice.id });
+    notify(
+      'success',
+      `Invoice #${newInvoice.number} created`,
+      `Converted ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'} from Quote #${quote.number}.`
+    );
+  };
+
+  const handleToggleInvoicePaid = (invoiceId: string) => {
+    let toggledToPaid = false;
+    let invNumber = '';
+
+    setData((prev) => {
+      const nextInvoices = prev.invoices.map((inv) => {
+        if (inv.id !== invoiceId) return inv;
+        invNumber = inv.number;
+        const nextPaid = inv.status !== 'Paid';
+        toggledToPaid = nextPaid;
+        return {
+          ...inv,
+          status: nextPaid ? ('Paid' as const) : ('Unpaid' as const),
+          paidAt: nextPaid ? new Date().toISOString() : undefined,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+      const nextData: AppData = { ...prev, invoices: nextInvoices };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    notify(
+      'success',
+      toggledToPaid
+        ? `Invoice #${invNumber} marked Paid`
+        : `Invoice #${invNumber} marked Unpaid`
+    );
+  };
+
+  const handleUpdateInvoice = (updated: Invoice) => {
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        invoices: prev.invoices.map((i) => (i.id === updated.id ? updated : i)),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+  };
+
+  const handleDeleteInvoice = (invoiceId: string) => {
+    const target = data.invoices.find((i) => i.id === invoiceId);
+    if (!target) return;
+    if (!window.confirm(`Delete Invoice #${target.number}? This cannot be undone.`)) {
+      return;
+    }
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        invoices: prev.invoices.filter((i) => i.id !== invoiceId),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+    setScreen({ type: 'list' });
+    notify('info', `Invoice #${target.number} deleted`);
+  };
+
+  // Clients CRUD
+  const handleSaveClient = (client: Client) => {
+    setData((prev) => {
+      const exists = prev.clients.some((c) => c.id === client.id);
+      const nextClients = exists
+        ? prev.clients.map((c) => (c.id === client.id ? client : c))
+        : [client, ...prev.clients];
+      return { ...prev, clients: nextClients };
+    });
+    notify('success', `Client "${client.name}" saved`);
+  };
+
+  const handleDeleteClient = (clientId: string) => {
+    const target = data.clients.find((c) => c.id === clientId);
+    if (!target) return;
+    if (!window.confirm(`Remove "${target.name}" from your client directory?`)) return;
+    setData((prev) => ({
+      ...prev,
+      clients: prev.clients.filter((c) => c.id !== clientId),
+    }));
+    notify('info', `Removed "${target.name}"`);
+  };
+
+  // Business & Drive settings updates
+  const handleUpdateBusiness = (patch: Partial<BusinessProfile>) => {
+    setData((prev) => ({
+      ...prev,
+      business: { ...prev.business, ...patch },
+    }));
+  };
+
+  const handleUpdateGoogleDrive = (patch: Partial<GoogleDriveSettings>) => {
+    setData((prev) => ({
+      ...prev,
+      googleDrive: { ...prev.googleDrive, ...patch },
+    }));
+  };
+
+  // Direct PDF Generation & Download
+  const handleDownloadQuotePdf = async (quote: Quote) => {
+    try {
+      const filename = await generateAndDownloadPdf({
+        kind: 'quote',
+        doc: quote,
+        business: data.business,
+        isPro: data.isPro,
+      });
+      notify('success', `Downloaded ${filename}`, 'Ready to text or email to your client.');
+    } catch (err) {
+      notify(
+        'error',
+        'PDF generation failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    }
+  };
+
+  const handleDownloadInvoicePdf = async (invoice: Invoice) => {
+    try {
+      const filename = await generateAndDownloadPdf({
+        kind: 'invoice',
+        doc: invoice,
+        business: data.business,
+        isPro: data.isPro,
+      });
+      notify('success', `Downloaded ${filename}`, 'Ready to send to your client.');
+    } catch (err) {
+      notify(
+        'error',
+        'PDF generation failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    }
+  };
+
+  // Google Drive Cloud Backup Actions
+  const handleConnectDrive = async () => {
+    const clientId = getEffectiveGoogleClientId(data.googleDrive.customClientId);
+    setCloudError(null);
+    setCloudStatus('syncing');
+    try {
+      const session = await requestGoogleDriveToken(clientId, 'consent');
+      setDriveSession(session);
+      setCloudStatus('connected');
+      notify(
+        'success',
+        'Connected to Google Drive',
+        'You can now back up, restore, and auto-sync your TabTally data.'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to connect Google Drive.';
+      setCloudStatus('error');
+      setCloudError(msg);
+      notify('error', 'Google Drive Sign-In', msg);
+    }
+  };
+
+  const handleDisconnectDrive = () => {
+    revokeGoogleDriveToken(driveSession?.accessToken || null);
+    setDriveSession(null);
+    setCloudStatus('disconnected');
+    setCloudError(null);
+    notify('info', 'Disconnected from Google Drive');
+  };
+
+  const ensureValidDriveToken = async (): Promise<string> => {
+    if (driveSession && driveSession.expiresAt > Date.now()) {
+      return driveSession.accessToken;
+    }
+    const clientId = getEffectiveGoogleClientId(data.googleDrive.customClientId);
+    const refreshed = await requestGoogleDriveToken(clientId, '');
+    setDriveSession(refreshed);
+    return refreshed.accessToken;
+  };
+
+  const handleBackupNow = async () => {
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      const token = await ensureValidDriveToken();
+      const payload = buildBackupPayload(dataRef.current);
+      const result = await uploadDriveBackup(token, payload);
+
+      setData((prev) => ({
+        ...prev,
+        googleDrive: {
+          ...prev.googleDrive,
+          lastBackedUpAt: result.modifiedTime,
+          lastBackupSizeKb: result.sizeKb,
+        },
+      }));
+      setCloudStatus('connected');
+      notify(
+        'success',
+        'Google Drive Backup Complete',
+        `Saved tabtally-quotes-backup.json (${result.sizeKb} KB) to your private App Data folder.`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED'
+          ? 'Google Drive session expired. Please reconnect to back up.'
+          : err instanceof Error
+          ? err.message
+          : 'Google Drive backup failed.';
+      if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+        setDriveSession(null);
+      }
+      setCloudStatus('error');
+      setCloudError(msg);
+      notify('error', 'Backup Failed', msg);
+    }
+  };
+
+  const handleRestoreFromDrive = async () => {
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      const token = await ensureValidDriveToken();
+      const { payload, modifiedTime } = await downloadDriveBackup(token);
+
+      const confirmed = window.confirm(
+        `Restore backup from ${new Date(modifiedTime).toLocaleString()}?\n\n` +
+          `Contains: ${payload.quotes.length} quote(s), ${payload.invoices.length} invoice(s), and ${payload.clients.length} client(s).\n\n` +
+          `This will replace your current local quotes, invoices, clients, and business settings.`
+      );
+
+      if (!confirmed) {
+        setCloudStatus('connected');
+        return;
+      }
+
+      setData((prev) => ({
+        ...prev,
+        business: payload.business,
+        clients: payload.clients,
+        quotes: payload.quotes,
+        invoices: payload.invoices,
+        nextQuoteSeq: payload.nextQuoteSeq,
+        nextInvoiceSeq: payload.nextInvoiceSeq,
+        googleDrive: {
+          ...prev.googleDrive,
+          lastBackedUpAt: modifiedTime,
+        },
+      }));
+      setCloudStatus('connected');
+      setScreen({ type: 'list' });
+      notify(
+        'success',
+        'Restored from Google Drive',
+        `Loaded ${payload.quotes.length} quotes, ${payload.invoices.length} invoices, and ${payload.clients.length} clients.`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED'
+          ? 'Google Drive session expired. Please reconnect and try again.'
+          : err instanceof Error
+          ? err.message
+          : 'Restore from Google Drive failed.';
+      if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+        setDriveSession(null);
+      }
+      setCloudStatus('error');
+      setCloudError(msg);
+      notify('error', 'Restore Failed', msg);
+    }
+  };
+
+  // Offline JSON File Export / Import
+  const handleExportJson = async () => {
+    try {
+      await downloadBackupFile(data);
+      notify(
+        'success',
+        'Backup File Exported',
+        'Saved tabtally-quotes-backup JSON file to your device.'
+      );
+    } catch (err) {
+      notify(
+        'error',
+        'Export Failed',
+        err instanceof Error ? err.message : 'Unable to export backup file.'
+      );
+    }
+  };
+
+  const handleImportJson = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const payload = validateBackupPayload(parsed);
+
+      const confirmed = window.confirm(
+        `Import backup from "${file.name}"?\n\n` +
+          `Contains: ${payload.quotes.length} quote(s), ${payload.invoices.length} invoice(s), and ${payload.clients.length} client(s).\n\n` +
+          `This will replace your current local data.`
+      );
+      if (!confirmed) return;
+
+      setData((prev) => ({
+        ...prev,
+        business: payload.business,
+        clients: payload.clients,
+        quotes: payload.quotes,
+        invoices: payload.invoices,
+        nextQuoteSeq: payload.nextQuoteSeq,
+        nextInvoiceSeq: payload.nextInvoiceSeq,
+      }));
+      setScreen({ type: 'list' });
+      notify(
+        'success',
+        'Backup Imported',
+        `Restored ${payload.quotes.length} quotes and ${payload.invoices.length} invoices.`
+      );
+    } catch (err) {
+      notify(
+        'error',
+        'Import Failed',
+        err instanceof Error ? err.message : 'Selected file is not a valid TabTally backup.'
+      );
+    }
+  };
+
+  // Reset Sample Data (preserves user-created docs & Pro status, refreshes realistic samples)
+  const handleResetSampleData = () => {
+    setData((prev) => {
+      const nonSampleClients = prev.clients.filter((c) => !c.isSample);
+      const nonSampleQuotes = prev.quotes.filter((q) => !q.isSample);
+      const nonSampleInvoices = prev.invoices.filter((i) => !i.isSample);
+
+      return {
+        ...prev,
+        clients: [...nonSampleClients, ...createSampleClients()],
+        quotes: [...nonSampleQuotes, ...createSampleQuotes(prev.business)],
+        invoices: [...nonSampleInvoices, ...createSampleInvoices(prev.business)],
+      };
+    });
+    notify(
+      'success',
+      'Sample Data Restored',
+      '1 sample quote and 1 sample invoice are ready to explore (never count against your 3 free documents).'
+    );
+  };
+
+  const handleTriggerNativeInstall = async () => {
+    if (!deferredPrompt) return;
+    await deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice;
+    if (choice.outcome === 'accepted') {
+      setDeferredPrompt(null);
+      setInstallModalOpen(false);
+    }
+  };
+
+  const handleClickHeaderCloud = () => {
+    if (!data.isPro) {
+      openUpgrade('Google Drive Cloud Backup & Auto-Sync is available in TabTally Pro.');
+      return;
+    }
+    setActiveTab('settings');
+    setScreen({ type: 'list' });
+    window.setTimeout(() => {
+      document
+        .getElementById('google-drive-backup-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  };
+
+  // Resolve current detail records
+  const activeQuote =
+    screen.type === 'quote-detail'
+      ? data.quotes.find((q) => q.id === screen.quoteId) || null
+      : null;
+
+  const activeInvoice =
+    screen.type === 'invoice-detail'
+      ? data.invoices.find((i) => i.id === screen.invoiceId) || null
+      : null;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      <Header
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        isPro={data.isPro}
+        cloudStatus={isOnline ? cloudStatus : 'offline'}
+        isOnline={isOnline}
+        canNativeInstall={Boolean(deferredPrompt)}
+        onOpenUpgrade={openUpgrade}
+        onOpenInstall={() => setInstallModalOpen(true)}
+        onClickCloudStatus={handleClickHeaderCloud}
+        quoteCount={data.quotes.length}
+        unpaidInvoiceCount={unpaidInvoiceCount}
+      />
+
+      {!isOnline && (
+        <div className="bg-slate-800 text-slate-100 text-xs font-medium py-2 px-4 text-center flex items-center justify-center gap-2">
+          <WifiOff className="h-3.5 w-3.5 text-blue-400" />
+          <span>
+            Offline Mode — All quotes, invoices, and PDF downloads continue working from your device cache.
+          </span>
+        </div>
+      )}
+
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-24 md:pb-12">
+        {screen.type === 'quote-builder' ? (
+          <QuoteBuilder
+            existingQuote={screen.quote}
+            initialClient={screen.initialClient}
+            clients={data.clients}
+            business={data.business}
+            nextQuoteNumber={`QT-${data.nextQuoteSeq}`}
+            onSave={handleSaveQuote}
+            onCancel={() => setScreen({ type: 'list' })}
+          />
+        ) : screen.type === 'quote-detail' && activeQuote ? (
+          <QuoteDetail
+            quote={activeQuote}
+            nextInvoiceNumber={`INV-${data.nextInvoiceSeq}`}
+            onBack={() => setScreen({ type: 'list' })}
+            onEdit={(q) => setScreen({ type: 'quote-builder', quote: q })}
+            onDelete={handleDeleteQuote}
+            onStatusChange={handleQuoteStatusChange}
+            onDownloadPdf={handleDownloadQuotePdf}
+            onConvertToInvoice={handleConvertQuoteToInvoice}
+            onViewLinkedInvoice={(invId) => {
+              setActiveTab('invoices');
+              setScreen({ type: 'invoice-detail', invoiceId: invId });
+            }}
+          />
+        ) : screen.type === 'invoice-detail' && activeInvoice ? (
+          <InvoiceDetail
+            invoice={activeInvoice}
+            onBack={() => setScreen({ type: 'list' })}
+            onTogglePaid={handleToggleInvoicePaid}
+            onUpdateInvoice={handleUpdateInvoice}
+            onDelete={handleDeleteInvoice}
+            onDownloadPdf={handleDownloadInvoicePdf}
+            onViewSourceQuote={(qId) => {
+              setActiveTab('quotes');
+              setScreen({ type: 'quote-detail', quoteId: qId });
+            }}
+          />
+        ) : activeTab === 'quotes' ? (
+          <QuotesListView
+            quotes={data.quotes}
+            currency={data.business.currency}
+            isPro={data.isPro}
+            usedDocs={usedDocs}
+            onCreateNew={() => handleStartNewQuote()}
+            onOpenQuote={(q) => setScreen({ type: 'quote-detail', quoteId: q.id })}
+            onDownloadPdf={handleDownloadQuotePdf}
+            onOpenUpgrade={openUpgrade}
+          />
+        ) : activeTab === 'invoices' ? (
+          <InvoicesListView
+            invoices={data.invoices}
+            currency={data.business.currency}
+            onOpenInvoice={(inv) =>
+              setScreen({ type: 'invoice-detail', invoiceId: inv.id })
+            }
+            onTogglePaid={handleToggleInvoicePaid}
+            onDownloadPdf={handleDownloadInvoicePdf}
+            onGoToQuotes={() => handleSelectTab('quotes')}
+          />
+        ) : activeTab === 'clients' ? (
+          <ClientsView
+            clients={data.clients}
+            quotes={data.quotes}
+            invoices={data.invoices}
+            onSaveClient={handleSaveClient}
+            onDeleteClient={handleDeleteClient}
+            onStartQuoteForClient={(client) => handleStartNewQuote(client)}
+          />
+        ) : (
+          <SettingsView
+            isPro={data.isPro}
+            usedDocs={usedDocs}
+            business={data.business}
+            googleDrive={data.googleDrive}
+            cloudStatus={isOnline ? cloudStatus : 'offline'}
+            cloudError={cloudError}
+            isDriveConnected={isDriveConnected}
+            isOnline={isOnline}
+            backupSizeKb={backupSizeKb}
+            onUpdateBusiness={handleUpdateBusiness}
+            onUpdateGoogleDrive={handleUpdateGoogleDrive}
+            onConnectDrive={handleConnectDrive}
+            onDisconnectDrive={handleDisconnectDrive}
+            onBackupNow={handleBackupNow}
+            onRestoreFromDrive={handleRestoreFromDrive}
+            onExportJson={handleExportJson}
+            onImportJson={handleImportJson}
+            onResetSampleData={handleResetSampleData}
+            onOpenUpgrade={openUpgrade}
+            onOpenInstall={() => setInstallModalOpen(true)}
+            onNotify={notify}
+          />
+        )}
+      </main>
+
+      {/* Subtle Brand Footer */}
+      <footer className="border-t border-slate-200/80 bg-white/70 py-4 px-4 text-center text-xs text-slate-500 mb-16 md:mb-0">
+        <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center sm:justify-between gap-2">
+          <span>TabTally Quote &amp; Invoice &bull; Offline-First PWA</span>
+          <a
+            href="https://tabtallystudio.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+          >
+            By TabTally Studio
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </footer>
+
+      <MobileBottomNav
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        unpaidInvoiceCount={unpaidInvoiceCount}
+      />
+
+      <UpgradeModal
+        isOpen={upgradeModal.open}
+        reason={upgradeModal.reason}
+        usedDocs={usedDocs}
+        onClose={() => setUpgradeModal({ open: false })}
+        onUnlockPro={handleUnlockPro}
+      />
+
+      <InstallModal
+        isOpen={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        canNativeInstall={Boolean(deferredPrompt)}
+        isStandalone={isStandalone}
+        onTriggerNativeInstall={handleTriggerNativeInstall}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}

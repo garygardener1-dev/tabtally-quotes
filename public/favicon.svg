@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="tt-blue-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#17325c"/>
+      <stop offset="100%" stop-color="#0b1322"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#tt-blue-bg)"/>
+  <!-- Left White T -->
+  <path d="M90 116h158v40h-56v149h-46V156H90z" fill="#ffffff"/>
+  <!-- Right Blue T -->
+  <path d="M264 116h158v40h-56v149h-46V156h-56z" fill="#2570e8"/>
+  <!-- Blue Smile -->
+  <path d="M150 370c60 36 152 36 212 0" fill="none" stroke="#2570e8" stroke-width="34" stroke-linecap="round"/>
+</svg>

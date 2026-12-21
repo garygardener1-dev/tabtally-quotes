@@ -1,0 +1,81 @@
+export interface ResizedLogoResult {
+  base64: string;
+  width: number;
+  height: number;
+  sizeKb: number;
+}
+
+/**
+ * Resizes and compresses an uploaded image file via HTML Canvas to max 300px width
+ * so Base64 logo storage in localStorage and Google Drive backup JSON stays lightweight (< 200KB).
+ */
+export function resizeLogoFile(file: File, maxWidth = 300): Promise<ResizedLogoResult> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please upload a PNG, JPG, or WebP image file.'));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('The selected file is not a valid image.'));
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const targetWidth = Math.max(1, Math.round(img.width * scale));
+        const targetHeight = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas 2D context is not available in this browser.'));
+          return;
+        }
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.clearRect(0, 0, targetWidth, targetHeight);
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+        // Preserve PNG transparency if PNG and compact; otherwise compress as JPEG on white background
+        let base64: string;
+        if (file.type === 'image/png') {
+          base64 = canvas.toDataURL('image/png');
+          // If PNG data URL is unusually heavy (> 65KB), fall back to WebP or JPEG
+          if (base64.length > 65 * 1024) {
+            const webp = canvas.toDataURL('image/webp', 0.85);
+            if (webp.startsWith('data:image/webp') && webp.length < base64.length) {
+              base64 = webp;
+            } else {
+              ctx.globalCompositeOperation = 'destination-over';
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, targetWidth, targetHeight);
+              base64 = canvas.toDataURL('image/jpeg', 0.84);
+            }
+          }
+        } else {
+          ctx.globalCompositeOperation = 'destination-over';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+          base64 = canvas.toDataURL('image/jpeg', 0.84);
+        }
+
+        const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
+        resolve({
+          base64,
+          width: targetWidth,
+          height: targetHeight,
+          sizeKb,
+        });
+      };
+
+      img.src = String(reader.result);
+    };
+
+    reader.readAsDataURL(file);
+  });
+}

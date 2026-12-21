@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "lunar-decoder-nlhpf",
+    "production": "lunar-decoder-nlhpf"
+  }
+}
