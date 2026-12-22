@@ -3,8 +3,10 @@ import {
   calculateTotals,
   formatDisplayDate,
   formatMoney,
+  getEffectiveInvoiceStatus,
   roundCurrency,
 } from '../utils/calculations';
+import { resolveInvoicePayment } from '../utils/paymentLinks';
 import { generatePdfArtifact } from './pdfGenerator';
 
 export interface EmailDraft {
@@ -46,6 +48,27 @@ export function buildDefaultEmailDraft(
       ? `\n(${doc.photos.length} job-site photo${doc.photos.length === 1 ? '' : 's'} included in the attached PDF.)\n`
       : '';
 
+  // Build "How to Pay" block for unpaid invoices when configured
+  let paymentSection = '';
+  if (!isQuote && getEffectiveInvoiceStatus(doc as Invoice) !== 'Paid') {
+    const payment = resolveInvoicePayment(doc as Invoice, business, totals.total);
+    if (payment.hasAnyMethod) {
+      const lines: string[] = ['How to Pay:'];
+      if (payment.resolvedUrl) {
+        lines.push(`${payment.linkLabel}: ${payment.resolvedUrl}`);
+      }
+      if (payment.eTransferEmail) {
+        lines.push(
+          `Interac e-Transfer: ${payment.eTransferEmail} (please include #${doc.number} in the memo)`
+        );
+      }
+      if (payment.paymentInstructions) {
+        lines.push(payment.paymentInstructions);
+      }
+      paymentSection = `\n${lines.join('\n')}\n`;
+    }
+  }
+
   const subject = `${docLabel} #${doc.number} from ${senderName} — ${formatMoney(
     totals.total,
     doc.currency,
@@ -73,6 +96,7 @@ export function buildDefaultEmailDraft(
       doc.currency
     )}`,
     `Total: ${formatMoney(totals.total, doc.currency, true)}`,
+    paymentSection,
     photoNote,
     doc.notes ? `Notes: ${doc.notes}\n` : '',
     'Please reply to this email if you have any questions or would like to proceed.',

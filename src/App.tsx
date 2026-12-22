@@ -52,6 +52,7 @@ import { SettingsView } from './components/SettingsView';
 import { UpgradeModal } from './components/UpgradeModal';
 import { InstallModal } from './components/InstallModal';
 import { SendEmailModal } from './components/SendEmailModal';
+import { DisclaimerModal } from './components/DisclaimerModal';
 import { ToastContainer } from './components/ToastContainer';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -81,6 +82,7 @@ export default function App() {
     reason?: string;
   }>({ open: false });
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
   const [emailModal, setEmailModal] = useState<{
     open: boolean;
     kind: 'quote' | 'invoice';
@@ -943,6 +945,7 @@ export default function App() {
         ) : screen.type === 'invoice-detail' && activeInvoice ? (
           <InvoiceDetail
             invoice={activeInvoice}
+            business={data.business}
             onBack={() => setScreen({ type: 'list' })}
             onTogglePaid={handleToggleInvoicePaid}
             onUpdateInvoice={handleUpdateInvoice}
@@ -954,6 +957,16 @@ export default function App() {
             onViewSourceQuote={(qId) => {
               setActiveTab('quotes');
               setScreen({ type: 'quote-detail', quoteId: qId });
+            }}
+            onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
+            onGoToPaymentSettings={() => {
+              setActiveTab('settings');
+              setScreen({ type: 'list' });
+              window.setTimeout(() => {
+                document
+                  .getElementById('payment-methods-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 120);
             }}
           />
         ) : activeTab === 'quotes' ? (
@@ -1015,6 +1028,7 @@ export default function App() {
             onResetSampleData={handleResetSampleData}
             onOpenUpgrade={openUpgrade}
             onOpenInstall={() => setInstallModalOpen(true)}
+            onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
             onNotify={notify}
           />
         )}
@@ -1024,15 +1038,25 @@ export default function App() {
       <footer className="border-t border-slate-200/80 bg-white/70 py-4 px-4 text-center text-xs text-slate-500 mb-16 md:mb-0">
         <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center sm:justify-between gap-2">
           <span>TabTally Quote &amp; Invoice &bull; Quotes, Estimates &amp; Invoices</span>
-          <a
-            href="https://tabtallystudio.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
-          >
-            By TabTally Studio
-            <ExternalLink className="h-3 w-3" />
-          </a>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              id="footer-disclaimer-btn"
+              onClick={() => setDisclaimerModalOpen(true)}
+              className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
+            >
+              Disclaimer &amp; Terms
+            </button>
+            <a
+              href="https://tabtallystudio.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+            >
+              By TabTally Studio
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
         </div>
       </footer>
 
@@ -1050,6 +1074,12 @@ export default function App() {
         isPro={data.isPro}
         onClose={() => setEmailModal({ open: false, kind: 'quote', doc: null })}
         onSent={handleEmailSent}
+        onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
+      />
+
+      <DisclaimerModal
+        isOpen={disclaimerModalOpen}
+        onClose={() => setDisclaimerModalOpen(false)}
       />
 
       <UpgradeModal

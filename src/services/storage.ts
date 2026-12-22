@@ -53,6 +53,9 @@ function migrateInvoice(raw: Partial<Invoice>): Invoice {
     taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
     currency: normalizeCurrencyCode(raw.currency),
     notes: raw.notes || '',
+    paymentLinkOverride:
+      typeof raw.paymentLinkOverride === 'string' ? raw.paymentLinkOverride : '',
+    includePaymentOptions: raw.includePaymentOptions !== false,
     isSample: Boolean(raw.isSample),
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || new Date().toISOString(),

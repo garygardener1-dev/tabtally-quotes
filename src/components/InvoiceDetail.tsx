@@ -1,20 +1,27 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Globe,
   Loader2,
   Mail,
   MapPin,
   Phone,
+  QrCode,
+  Settings,
   Trash2,
 } from 'lucide-react';
-import type { CurrencyCode, Invoice } from '../types';
+import type { BusinessProfile, CurrencyCode, Invoice } from '../types';
 import {
   calculateTotals,
   CURRENCIES,
@@ -24,10 +31,15 @@ import {
   getEffectiveInvoiceStatus,
   roundCurrency,
 } from '../utils/calculations';
+import {
+  isValidPaymentUrl,
+  resolveInvoicePayment,
+} from '../utils/paymentLinks';
 import { InvoiceStatusBadge, SampleBadge } from './StatusBadge';
 
 interface InvoiceDetailProps {
   invoice: Invoice;
+  business: BusinessProfile;
   onBack: () => void;
   onTogglePaid: (invoiceId: string) => void;
   onUpdateInvoice: (invoice: Invoice) => void;
@@ -35,10 +47,13 @@ interface InvoiceDetailProps {
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
   onOpenEmail: (invoice: Invoice) => void;
   onViewSourceQuote?: (quoteId: string) => void;
+  onOpenDisclaimer: () => void;
+  onGoToPaymentSettings: () => void;
 }
 
 export function InvoiceDetail({
   invoice,
+  business,
   onBack,
   onTogglePaid,
   onUpdateInvoice,
@@ -46,15 +61,20 @@ export function InvoiceDetail({
   onDownloadPdf,
   onOpenEmail,
   onViewSourceQuote,
+  onOpenDisclaimer,
+  onGoToPaymentSettings,
 }: InvoiceDetailProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [notesDraft, setNotesDraft] = useState(invoice.notes);
   const [notesSaved, setNotesSaved] = useState(false);
+  const [payLinkCopied, setPayLinkCopied] = useState(false);
 
   const effectiveStatus = getEffectiveInvoiceStatus(invoice);
   const isPaid = effectiveStatus === 'Paid';
   const totals = calculateTotals(invoice.items, invoice.taxRate);
   const photos = Array.isArray(invoice.photos) ? invoice.photos : [];
+  const payment = resolveInvoicePayment(invoice, business, totals.total);
+  const customLinkValid = isValidPaymentUrl(invoice.paymentLinkOverride || '');
 
   const handleDownloadPdf = async () => {
     setIsGeneratingPdf(true);
@@ -363,6 +383,175 @@ export function InvoiceDetail({
             </section>
           )}
 
+          {/* Online Payment Link & Methods */}
+          <section className="card-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-blue-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Customer Payment Link &amp; Options
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToPaymentSettings}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Default Settings
+              </button>
+            </div>
+
+            {isPaid ? (
+              <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                This invoice is marked <strong>Paid</strong> — payment links &amp; QR codes are hidden on the PDF and email so your customer won&rsquo;t accidentally pay twice.
+              </p>
+            ) : (
+              <div className="space-y-3.5">
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-800">
+                    Include &ldquo;How to Pay&rdquo; link, QR code &amp; e-Transfer on PDF and email
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={invoice.includePaymentOptions !== false}
+                    onChange={(e) =>
+                      onUpdateInvoice({
+                        ...invoice,
+                        includePaymentOptions: e.target.checked,
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                  />
+                </label>
+
+                {payment.enabled && (
+                  <>
+                    {/* Active Resolved Link Preview */}
+                    {payment.resolvedUrl ? (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                            <QrCode className="h-3.5 w-3.5 text-blue-600" />
+                            {payment.linkLabel}
+                            {payment.showQr && (
+                              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                QR on PDF
+                              </span>
+                            )}
+                            {payment.isPaypalAutoAmountApplied && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                Auto-Amount
+                              </span>
+                            )}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(payment.resolvedUrl);
+                                  setPayLinkCopied(true);
+                                  setTimeout(() => setPayLinkCopied(false), 2000);
+                                } catch {
+                                  // ignore clipboard failures
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-white border border-blue-200 px-2.5 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100/60"
+                            >
+                              {payLinkCopied ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-600" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  Copy Link
+                                </>
+                              )}
+                            </button>
+                            <a
+                              href={payment.resolvedUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                            >
+                              Test Link
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                        </div>
+                        <p className="font-mono text-[11px] text-slate-700 break-all">
+                          {payment.resolvedUrl}
+                        </p>
+                      </div>
+                    ) : !payment.eTransferEmail && !payment.paymentInstructions ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-3 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          No default payment link or e-Transfer set yet. Add one in Settings or paste a custom link below.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onGoToPaymentSettings}
+                          className="font-bold text-blue-700 hover:underline"
+                        >
+                          Set Up Payments &rarr;
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {payment.eTransferEmail && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                        <span className="font-semibold text-slate-900">
+                          Interac e-Transfer:
+                        </span>{' '}
+                        <span className="font-mono">{payment.eTransferEmail}</span>
+                        {payment.paymentInstructions && (
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            {payment.paymentInstructions}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Per-Invoice Custom Payment Link Override */}
+                    <div>
+                      <label
+                        htmlFor="invoice-custom-pay-link"
+                        className="label-text text-[11px]"
+                      >
+                        Custom Payment Link for This Invoice Only (Optional — overrides default)
+                      </label>
+                      <input
+                        id="invoice-custom-pay-link"
+                        type="url"
+                        value={invoice.paymentLinkOverride || ''}
+                        onChange={(e) =>
+                          onUpdateInvoice({
+                            ...invoice,
+                            paymentLinkOverride: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          })
+                        }
+                        placeholder="Paste a job-specific Stripe / Square checkout link..."
+                        className={`input-field font-mono text-xs ${
+                          !customLinkValid ? 'border-rose-400 focus:border-rose-500' : ''
+                        }`}
+                      />
+                      {!customLinkValid && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">
+                          Enter a valid https:// payment link.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+
           {/* Editable Payment Notes */}
           <section className="card-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -469,6 +658,23 @@ export function InvoiceDetail({
               )}
               Download PDF
             </button>
+          </div>
+
+          {/* Verify Totals & Payment Disclaimer */}
+          <div className="rounded-xl border border-amber-200/90 bg-amber-50/75 p-3 text-[11px] text-amber-950 leading-relaxed">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Verify before sending:</strong> Confirm all prices, tax rates, currency, totals, and payment links. TabTally does not process payments.{' '}
+                <button
+                  type="button"
+                  onClick={onOpenDisclaimer}
+                  className="font-bold underline hover:text-amber-700"
+                >
+                  Disclaimer
+                </button>
+              </div>
+            </div>
           </div>
         </aside>
       </div>

@@ -49,6 +49,12 @@ export interface BusinessProfile {
   } | null;
   defaultQuoteNotes: string;
   defaultInvoiceNotes: string;
+  paymentLinkUrl: string;
+  paymentLinkLabel: string;
+  autoAppendPaypalAmount: boolean;
+  showPaymentQrOnPdf: boolean;
+  eTransferEmail: string;
+  paymentInstructions: string;
 }
 
 export interface Client {
@@ -116,6 +122,8 @@ export interface Invoice {
   taxRate: number;
   currency: CurrencyCode;
   notes: string;
+  paymentLinkOverride?: string;
+  includePaymentOptions?: boolean;
   isSample?: boolean;
   createdAt: string;
   updatedAt: string;

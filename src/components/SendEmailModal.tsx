@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Check,
   Copy,
+  CreditCard,
   FileText,
   Loader2,
   Mail,
@@ -16,6 +18,8 @@ import {
   sendDocumentByEmail,
   type EmailSendResult,
 } from '../services/emailService';
+import { calculateTotals, getEffectiveInvoiceStatus } from '../utils/calculations';
+import { resolveInvoicePayment } from '../utils/paymentLinks';
 
 interface SendEmailModalProps {
   isOpen: boolean;
@@ -25,6 +29,7 @@ interface SendEmailModalProps {
   isPro: boolean;
   onClose: () => void;
   onSent: (result: EmailSendResult, markAsSent: boolean) => void;
+  onOpenDisclaimer: () => void;
 }
 
 export function SendEmailModal({
@@ -35,6 +40,7 @@ export function SendEmailModal({
   isPro,
   onClose,
   onSent,
+  onOpenDisclaimer,
 }: SendEmailModalProps) {
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
@@ -62,6 +68,14 @@ export function SendEmailModal({
   if (!isOpen || !doc) return null;
 
   const isQuote = kind === 'quote';
+  const invoicePayment =
+    !isQuote && getEffectiveInvoiceStatus(doc as Invoice) !== 'Paid'
+      ? resolveInvoicePayment(
+          doc as Invoice,
+          business,
+          calculateTotals(doc.items, doc.taxRate).total
+        )
+      : null;
   const docLabel = isQuote
     ? (doc as Quote).docType === 'Estimate'
       ? 'Estimate'
@@ -268,6 +282,29 @@ export function SendEmailModal({
                 />
               </label>
             )}
+
+            {invoicePayment?.hasAnyMethod && (
+              <div className="flex items-center gap-2 pt-1.5 border-t border-slate-200/80 text-xs font-semibold text-emerald-700">
+                <CreditCard className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>
+                  Payment instructions{invoicePayment.resolvedUrl ? ' & link' : ''} included in email &amp; PDF
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200/90 bg-amber-50/75 px-3 py-2.5 text-[11px] text-amber-950 leading-relaxed">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Verify before sending:</strong> Please confirm all line items, taxes, currency, totals, and payment links. TabTally does not process payments directly.{' '}
+              <button
+                type="button"
+                onClick={onOpenDisclaimer}
+                className="font-bold underline hover:text-amber-700"
+              >
+                Disclaimer
+              </button>
+            </span>
           </div>
         </div>
 

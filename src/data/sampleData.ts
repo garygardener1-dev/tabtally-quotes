@@ -74,7 +74,13 @@ export const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   defaultQuoteNotes:
     'Pricing valid for 14 days. All standard workmanship is backed by our 90-day service guarantee. No payment due until work is approved and completed.',
   defaultInvoiceNotes:
-    'Thank you for your business! Payment is accepted via e-Transfer, credit card, or cheque. Please include the invoice number in your payment reference.',
+    'Thank you for your business! Please include the invoice number in your payment reference.',
+  paymentLinkUrl: '',
+  paymentLinkLabel: 'Pay Online',
+  autoAppendPaypalAmount: true,
+  showPaymentQrOnPdf: true,
+  eTransferEmail: '',
+  paymentInstructions: '',
 };
 
 export function createSampleClients(): Client[] {

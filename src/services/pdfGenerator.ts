@@ -8,6 +8,10 @@ import {
   getEffectiveInvoiceStatus,
   roundCurrency,
 } from '../utils/calculations';
+import {
+  resolveInvoicePayment,
+  type ResolvedInvoicePayment,
+} from '../utils/paymentLinks';
 
 function escapeHtml(value: string): string {
   return value
@@ -57,12 +61,16 @@ function buildMainLetterheadHtml({
   business,
   isPro,
   photoCount,
+  payment,
+  paymentQrDataUrl,
 }: {
   kind: 'quote' | 'invoice';
   doc: Quote | Invoice;
   business: BusinessProfile;
   isPro: boolean;
   photoCount: number;
+  payment: ResolvedInvoicePayment | null;
+  paymentQrDataUrl: string | null;
 }): string {
   const isQuote = kind === 'quote';
   const quoteDoc = isQuote ? (doc as Quote) : null;
@@ -317,6 +325,81 @@ function buildMainLetterheadHtml({
             : ''
         }
 
+        <!-- How to Pay (Unpaid Invoices Only) -->
+        ${
+          payment && payment.hasAnyMethod
+            ? `
+          <div style="margin-top: 18px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px 18px;">
+            <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="vertical-align: top; padding-right: ${paymentQrDataUrl ? '18px' : '0'};">
+                  <div style="font-size: 11px; font-weight: 800; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px;">
+                    How to Pay
+                  </div>
+                  ${
+                    payment.resolvedUrl
+                      ? `
+                    <div style="margin-bottom: 8px;">
+                      <span data-pdf-pay-link="button" style="display: inline-block; background: #2563eb; color: #ffffff; font-size: 12.5px; font-weight: 700; padding: 8px 16px; border-radius: 8px; line-height: 1.2;">
+                        ${escapeHtml(payment.linkLabel)} &rarr;
+                      </span>
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                      <span data-pdf-pay-link="url" style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #1d4ed8; word-break: break-all; text-decoration: underline;">
+                        ${escapeHtml(payment.resolvedUrl)}
+                      </span>
+                    </div>
+                  `
+                      : ''
+                  }
+                  ${
+                    payment.eTransferEmail
+                      ? `
+                    <div style="font-size: 12px; color: #1e293b; margin-top: 4px; line-height: 1.5;">
+                      <strong style="color: #0f172a;">Interac e-Transfer:</strong>
+                      <span style="font-family: 'JetBrains Mono', monospace; color: #0f2342;">${escapeHtml(
+                        payment.eTransferEmail
+                      )}</span>
+                    </div>
+                  `
+                      : ''
+                  }
+                  ${
+                    payment.paymentInstructions
+                      ? `
+                    <div style="font-size: 11.5px; color: #475569; margin-top: 4px; line-height: 1.5;">
+                      ${nl2br(payment.paymentInstructions)}
+                    </div>
+                  `
+                      : ''
+                  }
+                  <div style="font-size: 10.5px; color: #64748b; margin-top: 8px;">
+                    Please verify the invoice balance due (${escapeHtml(
+                      formatMoney(totals.total, doc.currency, true)
+                    )}) and include <strong>#${escapeHtml(doc.number)}</strong> as your payment reference.
+                  </div>
+                </td>
+                ${
+                  paymentQrDataUrl
+                    ? `
+                  <td style="width: 112px; vertical-align: middle; text-align: center;">
+                    <div data-pdf-pay-link="qr" style="display: inline-block; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 6px;">
+                      <img src="${paymentQrDataUrl}" alt="Scan to Pay QR Code" width="90" height="90" style="width: 90px; height: 90px; display: block;" />
+                    </div>
+                    <div style="font-size: 10px; font-weight: 700; color: #475569; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.05em;">
+                      Scan to Pay
+                    </div>
+                  </td>
+                `
+                    : ''
+                }
+              </tr>
+            </table>
+          </div>
+        `
+            : ''
+        }
+
         ${photoNoticeHtml}
       </div>
 
@@ -435,10 +518,23 @@ function buildPhotoAppendixPageHtml({
   `;
 }
 
+interface LinkHitRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface RenderedCanvasResult {
+  canvas: HTMLCanvasElement;
+  targetWidth: number;
+  payLinkRects: LinkHitRect[];
+}
+
 async function renderHtmlElementToCanvas(
   html: string,
   html2canvas: typeof import('html2canvas').default
-): Promise<HTMLCanvasElement> {
+): Promise<RenderedCanvasResult> {
   const container = document.createElement('div');
   container.style.position = 'fixed';
   container.style.left = '-10000px';
@@ -462,13 +558,34 @@ async function renderHtmlElementToCanvas(
       )
     );
 
-    return await html2canvas(target, {
+    // Measure clickable payment link elements before rasterizing so we can add real PDF hyperlinks
+    const targetRect = target.getBoundingClientRect();
+    const payLinkEls = Array.from(target.querySelectorAll<HTMLElement>('[data-pdf-pay-link]'));
+    const payLinkRects: LinkHitRect[] = payLinkEls
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          x: r.left - targetRect.left,
+          y: r.top - targetRect.top,
+          width: r.width,
+          height: r.height,
+        };
+      })
+      .filter((r) => r.width > 0 && r.height > 0);
+
+    const canvas = await html2canvas(target, {
       scale: 2,
       useCORS: true,
       backgroundColor: '#ffffff',
       logging: false,
       windowWidth: PDF_WIDTH_PX,
     });
+
+    return {
+      canvas,
+      targetWidth: targetRect.width || PDF_WIDTH_PX,
+      payLinkRects,
+    };
   } finally {
     document.body.removeChild(container);
   }
@@ -483,6 +600,39 @@ export async function generatePdfArtifact(
   const { includePhotos = true } = options;
   const photos =
     includePhotos && Array.isArray(options.doc.photos) ? options.doc.photos : [];
+
+  // Resolve payment details & offline QR code for unpaid Invoices
+  let payment: ResolvedInvoicePayment | null = null;
+  let paymentQrDataUrl: string | null = null;
+  if (
+    options.kind === 'invoice' &&
+    getEffectiveInvoiceStatus(options.doc as Invoice) !== 'Paid'
+  ) {
+    const totals = calculateTotals(options.doc.items, options.doc.taxRate);
+    const resolved = resolveInvoicePayment(
+      options.doc as Invoice,
+      options.business,
+      totals.total
+    );
+    if (resolved.hasAnyMethod) {
+      payment = resolved;
+      if (resolved.showQr && resolved.resolvedUrl) {
+        try {
+          const QRCode = await import('qrcode');
+          paymentQrDataUrl = await QRCode.toDataURL(resolved.resolvedUrl, {
+            width: 180,
+            margin: 1,
+            color: {
+              dark: '#0f2342',
+              light: '#ffffff',
+            },
+          });
+        } catch {
+          paymentQrDataUrl = null;
+        }
+      }
+    }
+  }
 
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import('html2canvas'),
@@ -505,15 +655,19 @@ export async function generatePdfArtifact(
     business: options.business,
     isPro: options.isPro,
     photoCount: photos.length,
+    payment,
+    paymentQrDataUrl,
   });
 
-  const mainCanvas = await renderHtmlElementToCanvas(mainHtml, html2canvas);
+  const mainRendered = await renderHtmlElementToCanvas(mainHtml, html2canvas);
+  const mainCanvas = mainRendered.canvas;
   const mainImgData = mainCanvas.toDataURL('image/jpeg', 0.92);
   const mainImgWidth = pageWidth;
   const mainImgHeight = (mainCanvas.height * mainImgWidth) / mainCanvas.width;
 
   let heightLeft = mainImgHeight;
   let position = 0;
+  let mainPageCount = 1;
 
   pdf.addImage(mainImgData, 'JPEG', 0, position, mainImgWidth, mainImgHeight, undefined, 'FAST');
   heightLeft -= pageHeight;
@@ -521,8 +675,25 @@ export async function generatePdfArtifact(
   while (heightLeft > 4) {
     position = heightLeft - mainImgHeight;
     pdf.addPage();
+    mainPageCount += 1;
     pdf.addImage(mainImgData, 'JPEG', 0, position, mainImgWidth, mainImgHeight, undefined, 'FAST');
     heightLeft -= pageHeight;
+  }
+
+  // Overlay real clickable PDF hyperlinks on the payment button, URL, and QR code
+  if (payment?.resolvedUrl && mainRendered.payLinkRects.length > 0) {
+    const pxToPt = pageWidth / mainRendered.targetWidth;
+    for (const rect of mainRendered.payLinkRects) {
+      const xPt = rect.x * pxToPt;
+      const yPt = rect.y * pxToPt;
+      const wPt = rect.width * pxToPt;
+      const hPt = rect.height * pxToPt;
+      const pageNum = Math.min(mainPageCount, Math.max(1, Math.floor(yPt / pageHeight) + 1));
+      const localY = yPt - (pageNum - 1) * pageHeight;
+      pdf.setPage(pageNum);
+      pdf.link(xPt, localY, wPt, hPt, { url: payment.resolvedUrl });
+    }
+    pdf.setPage(mainPageCount);
   }
 
   // 2. Render dedicated Photo Appendix pages (max 4 photos per page -> zero split photos!)
@@ -553,8 +724,8 @@ export async function generatePdfArtifact(
         isPro: options.isPro,
       });
 
-      const photoCanvas = await renderHtmlElementToCanvas(photoPageHtml, html2canvas);
-      const photoImgData = photoCanvas.toDataURL('image/jpeg', 0.9);
+      const photoRendered = await renderHtmlElementToCanvas(photoPageHtml, html2canvas);
+      const photoImgData = photoRendered.canvas.toDataURL('image/jpeg', 0.9);
       pdf.addPage();
       pdf.addImage(photoImgData, 'JPEG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
     }
