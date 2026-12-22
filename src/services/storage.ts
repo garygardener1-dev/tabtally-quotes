@@ -2,6 +2,7 @@ import type { AppData, BackupPayload, Invoice, Quote, ServicePreset } from '../t
 import {
   createInitialAppData,
   DEFAULT_BUSINESS_PROFILE,
+  DEFAULT_DOCUMENT_STYLE,
   GENERAL_SERVICE_PRESETS,
 } from '../data/sampleData';
 import { normalizeCurrencyCode } from '../utils/calculations';
@@ -115,6 +116,10 @@ export function loadAppData(): AppData {
         ...DEFAULT_BUSINESS_PROFILE,
         ...(parsed.business || {}),
         currency: normalizeCurrencyCode(parsed.business?.currency),
+        docStyle: {
+          ...DEFAULT_DOCUMENT_STYLE,
+          ...(parsed.business?.docStyle || {}),
+        },
       },
       serviceCatalog: migrateServiceCatalog(parsed.serviceCatalog),
       clients: Array.isArray(parsed.clients) ? parsed.clients : fallback.clients,
@@ -203,6 +208,10 @@ export function validateBackupPayload(input: unknown): BackupPayload {
       ...DEFAULT_BUSINESS_PROFILE,
       ...biz,
       currency: normalizeCurrencyCode(biz.currency),
+      docStyle: {
+        ...DEFAULT_DOCUMENT_STYLE,
+        ...(biz.docStyle || {}),
+      },
     },
     serviceCatalog: migrateServiceCatalog(obj.serviceCatalog),
     clients: Array.isArray(obj.clients) ? (obj.clients as AppData['clients']) : [],

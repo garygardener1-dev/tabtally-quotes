@@ -1,4 +1,5 @@
-import type { BusinessProfile, Invoice, PhotoAttachment, Quote } from '../types';
+import type { BusinessProfile, DocumentStyleSettings, Invoice, PhotoAttachment, Quote } from '../types';
+import { DEFAULT_DOCUMENT_STYLE } from '../data/sampleData';
 import {
   calculateTotals,
   extractNumericSuffix,
@@ -73,10 +74,24 @@ function buildMainLetterheadHtml({
   payment: ResolvedInvoicePayment | null;
   paymentQrDataUrl: string | null;
 }): string {
+  const style: DocumentStyleSettings = {
+    ...DEFAULT_DOCUMENT_STYLE,
+    ...(business.docStyle || {}),
+  };
+  const accent = /^#[0-9a-fA-F]{6}$/.test(style.accentColor)
+    ? style.accentColor
+    : '#2563eb';
+  const template = style.template || 'modern';
+
   const isQuote = kind === 'quote';
   const quoteDoc = isQuote ? (doc as Quote) : null;
   const docLabel = isQuote ? (quoteDoc?.docType === 'Estimate' ? 'Estimate' : 'Quote') : 'Invoice';
-  const title = docLabel.toUpperCase();
+  const customHeading = isQuote
+    ? quoteDoc?.docType === 'Estimate'
+      ? style.estimateTitle || 'ESTIMATE'
+      : style.quoteTitle || 'QUOTE'
+    : style.invoiceTitle || 'INVOICE';
+  const title = escapeHtml(customHeading.trim().toUpperCase() || docLabel.toUpperCase());
   const invoiceStatus = !isQuote ? getEffectiveInvoiceStatus(doc as Invoice) : null;
   const isPaidInvoice = !isQuote && invoiceStatus === 'Paid';
   const totals = calculateTotals(doc.items, doc.taxRate, {
@@ -93,7 +108,7 @@ function buildMainLetterheadHtml({
       ? `${window.location.origin}/icons/icon-192.png`
       : '/icons/icon-192.png';
 
-  const logoBlock = business.logoBase64
+  const logoBlockLight = business.logoBase64
     ? `<div style="margin-bottom: 10px; text-align: left;">
         <img src="${business.logoBase64}" alt="Company Logo" style="max-width: 170px; max-height: 76px; width: auto; height: auto; display: block;" />
       </div>`
@@ -112,16 +127,37 @@ function buildMainLetterheadHtml({
         </tr>
       </table>`;
 
+  const logoBlockBoldBanner = business.logoBase64
+    ? `<div style="margin-bottom: 10px; display: inline-block; background: #ffffff; border-radius: 8px; padding: 6px 10px;">
+        <img src="${business.logoBase64}" alt="Company Logo" style="max-width: 160px; max-height: 60px; width: auto; height: auto; display: block;" />
+      </div>`
+    : `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse; margin-bottom: 8px;">
+        <tr>
+          <td style="vertical-align: middle; padding-right: 11px;">
+            <div style="width: 40px; height: 40px; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,0.16);">
+              <img src="${defaultLogoUrl}" alt="TabTally Logo" width="40" height="40" style="width: 40px; height: 40px; display: block;" />
+            </div>
+          </td>
+          <td style="vertical-align: middle;">
+            <span style="font-size: 19px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em; line-height: 1.2; display: block;">${escapeHtml(
+              business.name || 'TabTally Business'
+            )}</span>
+          </td>
+        </tr>
+      </table>`;
+
   const businessNameLine = business.logoBase64
-    ? `<div style="font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">${escapeHtml(
-        business.name || 'My Service Business'
-      )}</div>`
+    ? `<div style="font-size: 16px; font-weight: 700; color: ${
+        template === 'bold' ? '#ffffff' : '#0f172a'
+      }; margin-bottom: 4px;">${escapeHtml(business.name || 'My Service Business')}</div>`
     : '';
+
+  const showQtyCols = style.showQtyAndUnitPrice !== false;
 
   const rowsHtml = doc.items
     .map((item, idx) => {
       const lineAmt = roundCurrency(item.quantity * item.unitPrice);
-      const rowBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+      const rowBg = template === 'minimal' ? '#ffffff' : idx % 2 === 1 ? '#f8fafc' : '#ffffff';
       return `
         <tr style="background: ${rowBg}; border-bottom: 1px solid #e2e8f0;">
           <td style="padding: 12px 14px; color: #0f172a; font-size: 13px; line-height: 1.45;">
@@ -132,12 +168,17 @@ function buildMainLetterheadHtml({
                 : ''
             }
           </td>
+          ${
+            showQtyCols
+              ? `
           <td style="padding: 12px 10px; text-align: right; color: #334155; font-size: 13px; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
             ${item.quantity}
           </td>
           <td style="padding: 12px 10px; text-align: right; color: #334155; font-size: 13px; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
             ${escapeHtml(formatMoney(item.unitPrice, doc.currency))}
-          </td>
+          </td>`
+              : ''
+          }
           <td style="padding: 12px 14px; text-align: right; color: #0f172a; font-weight: 600; font-size: 13px; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
             ${escapeHtml(formatMoney(lineAmt, doc.currency))}
           </td>
@@ -155,7 +196,9 @@ function buildMainLetterheadHtml({
       : !isQuote && invoiceStatus === 'Overdue'
       ? `<div style="${pillBase} background: #fee2e2; color: #991b1b;">OVERDUE</div>`
       : isQuote
-      ? `<div style="${pillBase} background: #eff6ff; color: #1d4ed8;">${escapeHtml(
+      ? `<div style="${pillBase} background: ${
+          template === 'bold' ? 'rgba(255,255,255,0.2)' : '#eff6ff'
+        }; color: ${template === 'bold' ? '#ffffff' : accent};">${escapeHtml(
           (doc as Quote).status
         )}</div>`
       : `<div style="${pillBase} background: #fef3c7; color: #92400e;">UNPAID</div>`;
@@ -169,23 +212,84 @@ function buildMainLetterheadHtml({
 
   const photoNoticeHtml =
     photoCount > 0
-      ? `<div style="margin-top: 16px; font-size: 11.5px; color: #2563eb; font-weight: 600;">
+      ? `<div style="margin-top: 16px; font-size: 11.5px; color: ${accent}; font-weight: 600;">
           See attached Job Site &amp; Reference Photos (${photoCount} photo${
           photoCount === 1 ? '' : 's'
         }) on the following page${photoCount > PHOTOS_PER_PAGE ? 's' : ''}.
         </div>`
       : '';
 
-  return `
-    <div style="width: ${PDF_WIDTH_PX}px; min-height: ${PDF_LETTER_HEIGHT_PX}px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 44px 50px 38px 50px; display: flex; flex-direction: column; justify-content: space-between;">
-      <div>
-        <!-- Top Brand Accent Bar -->
-        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, #2563eb 100%); border-radius: 4px; margin-bottom: 28px;"></div>
+  const customFooterHtml = style.footerMessage?.trim()
+    ? `<div style="margin-top: 20px; text-align: center; font-size: 12px; font-weight: 600; color: #475569;">
+        ${escapeHtml(style.footerMessage.trim())}
+      </div>`
+    : '';
 
-        <!-- Header Row -->
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; margin-bottom: 30px;">
+  const metaDetailsHtml = (textColor: string, labelColor: string, strongColor: string) => `
+    <div style="margin-top: 14px; font-size: 12.5px; color: ${textColor}; line-height: 1.7;">
+      <div><span style="color: ${labelColor};">Issue Date:</span> <strong style="color: ${strongColor};">${escapeHtml(
+        formatDisplayDate(doc.issueDate)
+      )}</strong></div>
+      <div><span style="color: ${labelColor};">${dateLabel}:</span> <strong style="color: ${strongColor};">${escapeHtml(
+        formatDisplayDate(secondaryDate)
+      )}</strong></div>
+      <div><span style="color: ${labelColor};">Currency:</span> <strong style="color: ${strongColor};">${escapeHtml(
+        currencyOpt.code
+      )}</strong></div>
+      ${
+        !isQuote && (doc as Invoice).sourceQuoteNumber
+          ? `<div><span style="color: ${labelColor};">From ${(doc as Invoice).sourceDocType || 'Quote'}:</span> <strong style="color: ${strongColor};">#${escapeHtml(
+              (doc as Invoice).sourceQuoteNumber || ''
+            )}</strong></div>`
+          : ''
+      }
+    </div>
+  `;
+
+  const headerSectionHtml =
+    template === 'bold'
+      ? `
+        <div style="background: ${accent}; color: #ffffff; border-radius: 14px; padding: 24px 26px; margin-bottom: 26px; display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;">
           <div style="max-width: 58%;">
-            ${logoBlock}
+            ${logoBlockBoldBanner}
+            ${businessNameLine}
+            ${
+              business.address
+                ? `<div style="font-size: 12.5px; color: rgba(255,255,255,0.88); line-height: 1.5; margin-bottom: 4px;">${nl2br(
+                    business.address
+                  )}</div>`
+                : ''
+            }
+            <div style="font-size: 12.5px; color: rgba(255,255,255,0.88); line-height: 1.55;">
+              ${business.phone ? `<div>${escapeHtml(business.phone)}</div>` : ''}
+              ${business.email ? `<div>${escapeHtml(business.email)}</div>` : ''}
+              ${
+                style.showTaxNumber && business.taxNumber
+                  ? `<div style="margin-top: 3px; color: #ffffff; font-weight: 600;">${escapeHtml(
+                      business.taxNumber
+                    )}</div>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div style="text-align: right; min-width: 210px;">
+            <div style="font-size: 30px; font-weight: 800; color: #ffffff; letter-spacing: 0.04em; line-height: 1;">
+              ${title}
+            </div>
+            <div style="font-size: 15px; font-weight: 700; color: #ffffff; margin-top: 8px; font-family: 'JetBrains Mono', monospace;">
+              #${escapeHtml(doc.number)}
+            </div>
+            ${statusPill}
+            ${metaDetailsHtml('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.75)', '#ffffff')}
+          </div>
+        </div>
+      `
+      : template === 'minimal'
+      ? `
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; padding-bottom: 22px; border-bottom: 2px solid #0f172a; margin-bottom: 26px;">
+          <div style="max-width: 58%;">
+            ${logoBlockLight}
             ${businessNameLine}
             ${
               business.address
@@ -198,7 +302,7 @@ function buildMainLetterheadHtml({
               ${business.phone ? `<div>${escapeHtml(business.phone)}</div>` : ''}
               ${business.email ? `<div>${escapeHtml(business.email)}</div>` : ''}
               ${
-                business.taxNumber
+                style.showTaxNumber && business.taxNumber
                   ? `<div style="margin-top: 3px; color: #334155; font-weight: 600;">${escapeHtml(
                       business.taxNumber
                     )}</div>`
@@ -208,38 +312,103 @@ function buildMainLetterheadHtml({
           </div>
 
           <div style="text-align: right; min-width: 220px;">
-            <div style="font-size: 32px; font-weight: 800; color: #2563eb; letter-spacing: 0.04em; line-height: 1;">
+            <div style="font-size: 30px; font-weight: 800; color: ${accent}; letter-spacing: 0.05em; line-height: 1;">
               ${title}
             </div>
             <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-top: 8px; font-family: 'JetBrains Mono', monospace;">
               #${escapeHtml(doc.number)}
             </div>
             ${statusPill}
-            <div style="margin-top: 14px; font-size: 12.5px; color: #475569; line-height: 1.7;">
-              <div><span style="color: #64748b;">Issue Date:</span> <strong style="color: #0f172a;">${escapeHtml(
-                formatDisplayDate(doc.issueDate)
-              )}</strong></div>
-              <div><span style="color: #64748b;">${dateLabel}:</span> <strong style="color: #0f172a;">${escapeHtml(
-                formatDisplayDate(secondaryDate)
-              )}</strong></div>
-              <div><span style="color: #64748b;">Currency:</span> <strong style="color: #0f172a;">${escapeHtml(
-                currencyOpt.code
-              )}</strong></div>
+            ${metaDetailsHtml('#475569', '#64748b', '#0f172a')}
+          </div>
+        </div>
+      `
+      : `
+        <!-- Top Brand Accent Bar -->
+        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, ${accent} 100%); border-radius: 4px; margin-bottom: 28px;"></div>
+
+        <!-- Header Row -->
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; margin-bottom: 30px;">
+          <div style="max-width: 58%;">
+            ${logoBlockLight}
+            ${businessNameLine}
+            ${
+              business.address
+                ? `<div style="font-size: 12.5px; color: #475569; line-height: 1.5; margin-bottom: 4px;">${nl2br(
+                    business.address
+                  )}</div>`
+                : ''
+            }
+            <div style="font-size: 12.5px; color: #475569; line-height: 1.55;">
+              ${business.phone ? `<div>${escapeHtml(business.phone)}</div>` : ''}
+              ${business.email ? `<div>${escapeHtml(business.email)}</div>` : ''}
               ${
-                !isQuote && (doc as Invoice).sourceQuoteNumber
-                  ? `<div><span style="color: #64748b;">From ${(doc as Invoice).sourceDocType || 'Quote'}:</span> <strong style="color: #0f172a;">#${escapeHtml(
-                      (doc as Invoice).sourceQuoteNumber || ''
-                    )}</strong></div>`
+                style.showTaxNumber && business.taxNumber
+                  ? `<div style="margin-top: 3px; color: #334155; font-weight: 600;">${escapeHtml(
+                      business.taxNumber
+                    )}</div>`
                   : ''
               }
             </div>
           </div>
+
+          <div style="text-align: right; min-width: 220px;">
+            <div style="font-size: 32px; font-weight: 800; color: ${accent}; letter-spacing: 0.04em; line-height: 1;">
+              ${title}
+            </div>
+            <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-top: 8px; font-family: 'JetBrains Mono', monospace;">
+              #${escapeHtml(doc.number)}
+            </div>
+            ${statusPill}
+            ${metaDetailsHtml('#475569', '#64748b', '#0f172a')}
+          </div>
         </div>
+      `;
+
+  const tableHeaderStyle =
+    template === 'minimal'
+      ? 'background: #ffffff; color: #0f172a; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #0f172a;'
+      : template === 'bold'
+      ? `background: ${accent}; color: #ffffff;`
+      : 'background: #0f2342; color: #ffffff;';
+
+  const blankSignatureHtml =
+    isQuote && !quoteDoc?.customerSignature && style.showBlankSignatureLine
+      ? `
+        <div style="margin-top: 22px; padding-top: 14px; border-top: 1px dashed #cbd5e1;">
+          <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+            <tr>
+              <td style="width: 65%; padding-right: 24px; vertical-align: bottom;">
+                <div style="height: 28px; border-bottom: 1px solid #64748b;"></div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 5px; font-weight: 600;">
+                  Authorized Customer Signature
+                </div>
+              </td>
+              <td style="width: 35%; vertical-align: bottom;">
+                <div style="height: 28px; border-bottom: 1px solid #64748b;"></div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 5px; font-weight: 600;">
+                  Date
+                </div>
+              </td>
+            </tr>
+          </table>
+        </div>
+      `
+      : '';
+
+  return `
+    <div style="width: ${PDF_WIDTH_PX}px; min-height: ${PDF_LETTER_HEIGHT_PX}px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 44px 50px 38px 50px; display: flex; flex-direction: column; justify-content: space-between;">
+      <div>
+        ${headerSectionHtml}
 
         <!-- Client & Job Location Card -->
-        <div style="display: flex; justify-content: space-between; gap: 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin-bottom: 26px;">
+        <div style="display: flex; justify-content: space-between; gap: 24px; background: ${
+          template === 'minimal' ? '#ffffff' : '#f8fafc'
+        }; border: 1px solid #e2e8f0; border-radius: ${
+          template === 'minimal' ? '8px' : '12px'
+        }; padding: 18px 20px; margin-bottom: 26px;">
           <div style="flex: 1;">
-            <div style="font-size: 11px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
+            <div style="font-size: 11px; font-weight: 700; color: ${accent}; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
               ${isQuote ? 'Prepared For' : 'Bill To'}
             </div>
             <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: 3px;">
@@ -256,6 +425,9 @@ function buildMainLetterheadHtml({
                 : ''
             }
           </div>
+          ${
+            style.showServiceAddress !== false
+              ? `
           <div style="flex: 1; border-left: 1px solid #e2e8f0; padding-left: 20px;">
             <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
               Job / Service Location
@@ -263,23 +435,34 @@ function buildMainLetterheadHtml({
             <div style="font-size: 13px; color: #334155; line-height: 1.55;">
               ${doc.serviceAddress ? nl2br(doc.serviceAddress) : 'On file'}
             </div>
-          </div>
+          </div>`
+              : ''
+          }
         </div>
 
         <!-- Line Items Table -->
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
           <thead>
-            <tr style="background: #0f2342; color: #ffffff;">
-              <th style="padding: 11px 14px; text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border-top-left-radius: 8px;">
+            <tr style="${tableHeaderStyle}">
+              <th style="padding: 11px 14px; text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; ${
+                template === 'minimal' ? '' : 'border-top-left-radius: 8px;'
+              }">
                 Description
               </th>
+              ${
+                showQtyCols
+                  ? `
               <th style="padding: 11px 10px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 72px;">
                 Qty/Hrs
               </th>
               <th style="padding: 11px 10px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 120px;">
                 Unit Price
-              </th>
-              <th style="padding: 11px 14px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 125px; border-top-right-radius: 8px;">
+              </th>`
+                  : ''
+              }
+              <th style="padding: 11px 14px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 125px; ${
+                template === 'minimal' ? '' : 'border-top-right-radius: 8px;'
+              }">
                 Amount
               </th>
             </tr>
@@ -291,7 +474,11 @@ function buildMainLetterheadHtml({
 
         <!-- Totals Box -->
         <div style="display: flex; justify-content: flex-end; margin-bottom: 24px;">
-          <div style="width: 320px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px;">
+          <div style="width: 320px; background: ${
+            template === 'minimal' ? '#ffffff' : '#f8fafc'
+          }; border: 1px solid #e2e8f0; border-radius: ${
+            template === 'minimal' ? '8px' : '12px'
+          }; padding: 16px 18px;">
             <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-bottom: 8px;">
               <span>Subtotal</span>
               <span style="font-family: 'JetBrains Mono', monospace; color: #0f172a; font-weight: 600;">${escapeHtml(
@@ -332,7 +519,7 @@ function buildMainLetterheadHtml({
                   </div>`
                 : ''
             }
-            <div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid #2563eb; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid ${accent}; gap: 12px;">
               <span style="font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.04em;">
                 ${
                   !isQuote && isPaidInvoice
@@ -343,7 +530,7 @@ function buildMainLetterheadHtml({
                 }
               </span>
               <span style="font-size: 18px; font-weight: 800; color: ${
-                isPaidInvoice ? '#047857' : '#2563eb'
+                isPaidInvoice ? '#047857' : accent
               }; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
                 ${escapeHtml(
                   formatMoney(
@@ -363,7 +550,7 @@ function buildMainLetterheadHtml({
         ${
           doc.notes
             ? `
-          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 14px 16px;">
+          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid ${accent}; border-radius: 8px; padding: 14px 16px;">
             <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
               Notes &amp; Terms
             </div>
@@ -407,6 +594,8 @@ function buildMainLetterheadHtml({
             : ''
         }
 
+        ${blankSignatureHtml}
+
         <!-- How to Pay (Unpaid Invoices Only) -->
         ${
           payment && payment.hasAnyMethod
@@ -415,19 +604,19 @@ function buildMainLetterheadHtml({
             <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
               <tr>
                 <td style="vertical-align: top; padding-right: ${paymentQrDataUrl ? '18px' : '0'};">
-                  <div style="font-size: 11px; font-weight: 800; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px;">
+                  <div style="font-size: 11px; font-weight: 800; color: ${accent}; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px;">
                     How to Pay
                   </div>
                   ${
                     payment.resolvedUrl
                       ? `
                     <div style="margin-bottom: 8px;">
-                      <span data-pdf-pay-link="button" style="display: inline-block; background: #2563eb; color: #ffffff; font-size: 12.5px; font-weight: 700; padding: 8px 16px; border-radius: 8px; line-height: 1.2;">
+                      <span data-pdf-pay-link="button" style="display: inline-block; background: ${accent}; color: #ffffff; font-size: 12.5px; font-weight: 700; padding: 8px 16px; border-radius: 8px; line-height: 1.2;">
                         ${escapeHtml(payment.linkLabel)} &rarr;
                       </span>
                     </div>
                     <div style="margin-bottom: 8px;">
-                      <span data-pdf-pay-link="url" style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #1d4ed8; word-break: break-all; text-decoration: underline;">
+                      <span data-pdf-pay-link="url" style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: ${accent}; word-break: break-all; text-decoration: underline;">
                         ${escapeHtml(payment.resolvedUrl)}
                       </span>
                     </div>
@@ -485,7 +674,10 @@ function buildMainLetterheadHtml({
         ${photoNoticeHtml}
       </div>
 
-      ${buildWatermarkHtml(isPro)}
+      <div>
+        ${customFooterHtml}
+        ${buildWatermarkHtml(isPro)}
+      </div>
     </div>
   `;
 }
@@ -505,6 +697,7 @@ function buildPhotoAppendixPageHtml({
   clientName,
   businessName,
   isPro,
+  accentColor,
 }: {
   photos: PhotoAttachment[];
   pageIndex: number;
@@ -516,6 +709,7 @@ function buildPhotoAppendixPageHtml({
   clientName: string;
   businessName: string;
   isPro: boolean;
+  accentColor: string;
 }): string {
   const isSingleRow = photos.length <= 2;
   const imgBoxHeight = isSingleRow ? 340 : 285;
@@ -548,7 +742,7 @@ function buildPhotoAppendixPageHtml({
                   </tr>
                 </table>
                 <div style="margin-top: 9px; font-size: 12px; color: #1e293b; font-weight: 600; line-height: 1.4;">
-                  <span style="color: #2563eb; font-family: 'JetBrains Mono', monospace; font-size: 11px; margin-right: 6px;">#${photoNum}</span>${captionText}
+                  <span style="color: ${accentColor}; font-family: 'JetBrains Mono', monospace; font-size: 11px; margin-right: 6px;">#${photoNum}</span>${captionText}
                 </div>
               </div>
             </td>
@@ -567,12 +761,12 @@ function buildPhotoAppendixPageHtml({
     <div style="width: ${PDF_WIDTH_PX}px; height: ${PDF_LETTER_HEIGHT_PX}px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 44px 50px 38px 50px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;">
       <div>
         <!-- Top Brand Accent Bar -->
-        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, #2563eb 100%); border-radius: 4px; margin-bottom: 24px;"></div>
+        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, ${accentColor} 100%); border-radius: 4px; margin-bottom: 24px;"></div>
 
         <!-- Compact Appendix Header -->
         <div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 22px;">
           <div>
-            <div style="font-size: 11px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em;">
+            <div style="font-size: 11px; font-weight: 700; color: ${accentColor}; text-transform: uppercase; letter-spacing: 0.08em;">
               Job Site &amp; Reference Photos (${totalPhotos})
             </div>
             <div style="font-size: 18px; font-weight: 800; color: #0f172a; margin-top: 4px;">
@@ -792,6 +986,10 @@ export async function generatePdfArtifact(
       : 'Invoice';
 
   if (photos.length > 0) {
+    const rawAccent = options.business.docStyle?.accentColor || '#2563eb';
+    const appendixAccent = /^#[0-9a-fA-F]{6}$/.test(rawAccent)
+      ? rawAccent
+      : '#2563eb';
     const totalPhotoPages = Math.ceil(photos.length / PHOTOS_PER_PAGE);
     for (let pageIdx = 0; pageIdx < totalPhotoPages; pageIdx += 1) {
       const slice = photos.slice(
@@ -809,6 +1007,7 @@ export async function generatePdfArtifact(
         clientName: options.doc.clientName,
         businessName: options.business.name,
         isPro: options.isPro,
+        accentColor: appendixAccent,
       });
 
       const photoRendered = await renderHtmlElementToCanvas(photoPageHtml, html2canvas);

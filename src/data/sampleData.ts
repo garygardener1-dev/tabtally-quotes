@@ -60,6 +60,33 @@ export const TAX_PRESETS = [
   { label: 'No Tax', rate: 0, display: 'No Tax 0%' },
 ];
 
+export const ACCENT_COLOR_PRESETS = [
+  { name: 'Royal Blue', hex: '#2563eb' },
+  { name: 'Deep Navy', hex: '#0f2342' },
+  { name: 'Emerald', hex: '#059669' },
+  { name: 'Teal', hex: '#0d9488' },
+  { name: 'Charcoal', hex: '#334155' },
+  { name: 'Crimson', hex: '#dc2626' },
+  { name: 'Amber', hex: '#d97706' },
+  { name: 'Violet', hex: '#7c3aed' },
+];
+
+export const DEFAULT_DOCUMENT_STYLE = {
+  template: 'modern' as const,
+  accentColor: '#2563eb',
+  quoteTitle: 'QUOTE',
+  estimateTitle: 'ESTIMATE',
+  invoiceTitle: 'INVOICE',
+  quotePrefix: 'QT-',
+  estimatePrefix: 'EST-',
+  invoicePrefix: 'INV-',
+  footerMessage: 'Thank you for your business!',
+  showTaxNumber: true,
+  showServiceAddress: true,
+  showQtyAndUnitPrice: true,
+  showBlankSignatureLine: false,
+};
+
 export const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   name: 'Apex Field Services',
   address: '412 Maplewood Ave, Suite 2B\nToronto, ON M4W 1A8',
@@ -81,6 +108,7 @@ export const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   showPaymentQrOnPdf: true,
   eTransferEmail: '',
   paymentInstructions: '',
+  docStyle: { ...DEFAULT_DOCUMENT_STYLE },
 };
 
 export function createSampleClients(): Client[] {

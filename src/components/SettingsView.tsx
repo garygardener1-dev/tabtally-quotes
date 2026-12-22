@@ -34,6 +34,7 @@ import type {
   ServicePreset,
 } from '../types';
 import {
+  DEFAULT_DOCUMENT_STYLE,
   FREE_DOCUMENT_LIMIT,
   GENERAL_SERVICE_PRESETS,
   TAX_PRESETS,
@@ -48,6 +49,7 @@ import {
 import { isValidPaymentUrl, normalizePaymentUrl } from '../utils/paymentLinks';
 import { getEffectiveGoogleClientId } from '../services/googleDrive';
 import { ProBadge } from './StatusBadge';
+import { DocumentDesignCard } from './DocumentDesignCard';
 
 interface SettingsViewProps {
   isPro: boolean;
@@ -888,8 +890,25 @@ export function SettingsView({
           </section>
         </div>
 
-        {/* Right Column: Google Drive Cloud Backup & Offline Fallback */}
+        {/* Right Column: Quote & Invoice Design Studio + Google Drive Backup */}
         <div className="space-y-6">
+          <DocumentDesignCard
+            business={business}
+            onUpdateStyle={(patch) =>
+              onUpdateBusiness({
+                docStyle: {
+                  ...DEFAULT_DOCUMENT_STYLE,
+                  ...(business.docStyle || {}),
+                  ...patch,
+                },
+              })
+            }
+            onResetStyle={() => {
+              onUpdateBusiness({ docStyle: { ...DEFAULT_DOCUMENT_STYLE } });
+              onNotify('info', 'Document style reset to TabTally defaults');
+            }}
+          />
+
           {/* Google Drive Backup Card */}
           <section
             id="google-drive-backup-section"

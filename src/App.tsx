@@ -444,6 +444,12 @@ export default function App() {
     }
   };
 
+  const getDocPrefixes = () => ({
+    quote: (data.business.docStyle?.quotePrefix || 'QT-').trim() || 'QT-',
+    estimate: (data.business.docStyle?.estimatePrefix || 'EST-').trim() || 'EST-',
+    invoice: (data.business.docStyle?.invoicePrefix || 'INV-').trim() || 'INV-',
+  });
+
   const handleDuplicateQuote = (quote: Quote) => {
     if (!ensureCanCreateDocument('duplicate quotes & estimates without limits')) {
       return;
@@ -452,9 +458,10 @@ export default function App() {
     const now = new Date().toISOString();
     const today = todayISO();
     const isEstimate = quote.docType === 'Estimate';
+    const prefixes = getDocPrefixes();
     const nextNum = isEstimate
-      ? `EST-${data.nextEstimateSeq}`
-      : `QT-${data.nextQuoteSeq}`;
+      ? `${prefixes.estimate}${data.nextEstimateSeq}`
+      : `${prefixes.quote}${data.nextQuoteSeq}`;
 
     const cloned: Quote = {
       ...quote,
@@ -603,7 +610,7 @@ export default function App() {
 
     const now = new Date().toISOString();
     const today = todayISO();
-    const nextNum = `INV-${data.nextInvoiceSeq}`;
+    const nextNum = `${getDocPrefixes().invoice}${data.nextInvoiceSeq}`;
 
     const cloned: Invoice = {
       ...invoice,
@@ -656,7 +663,7 @@ export default function App() {
     }
 
     const now = new Date().toISOString();
-    const invoiceNumber = `INV-${data.nextInvoiceSeq}`;
+    const invoiceNumber = `${getDocPrefixes().invoice}${data.nextInvoiceSeq}`;
     const newInvoice: Invoice = {
       id: generateId('inv'),
       number: invoiceNumber,
@@ -1198,8 +1205,8 @@ export default function App() {
             clients={data.clients}
             business={data.business}
             serviceCatalog={data.serviceCatalog}
-            nextQuoteNumber={`QT-${data.nextQuoteSeq}`}
-            nextEstimateNumber={`EST-${data.nextEstimateSeq}`}
+            nextQuoteNumber={`${getDocPrefixes().quote}${data.nextQuoteSeq}`}
+            nextEstimateNumber={`${getDocPrefixes().estimate}${data.nextEstimateSeq}`}
             onSave={handleSaveQuote}
             onAddToCatalog={handleAddToCatalog}
             onManageCatalog={() => {
@@ -1222,9 +1229,9 @@ export default function App() {
             clients={data.clients}
             business={data.business}
             serviceCatalog={data.serviceCatalog}
-            nextQuoteNumber={`QT-${data.nextQuoteSeq}`}
-            nextEstimateNumber={`EST-${data.nextEstimateSeq}`}
-            nextInvoiceNumber={`INV-${data.nextInvoiceSeq}`}
+            nextQuoteNumber={`${getDocPrefixes().quote}${data.nextQuoteSeq}`}
+            nextEstimateNumber={`${getDocPrefixes().estimate}${data.nextEstimateSeq}`}
+            nextInvoiceNumber={`${getDocPrefixes().invoice}${data.nextInvoiceSeq}`}
             onSave={handleSaveQuote}
             onSaveInvoice={handleSaveDirectInvoice}
             onAddToCatalog={handleAddToCatalog}
@@ -1246,7 +1253,7 @@ export default function App() {
         ) : screen.type === 'quote-detail' && activeQuote ? (
           <QuoteDetail
             quote={activeQuote}
-            nextInvoiceNumber={`INV-${data.nextInvoiceSeq}`}
+            nextInvoiceNumber={`${getDocPrefixes().invoice}${data.nextInvoiceSeq}`}
             onBack={() => setScreen({ type: 'list' })}
             onEdit={(q) => setScreen({ type: 'quote-builder', quote: q })}
             onDuplicate={handleDuplicateQuote}

@@ -22,6 +22,23 @@ export type QuoteDocType = 'Quote' | 'Estimate';
 export type QuoteStatus = 'Draft' | 'Sent' | 'Approved' | 'Converted';
 export type InvoiceStatus = 'Unpaid' | 'Paid' | 'Overdue';
 export type DiscountType = 'percent' | 'fixed';
+export type PdfTemplateStyle = 'modern' | 'bold' | 'minimal';
+
+export interface DocumentStyleSettings {
+  template: PdfTemplateStyle;
+  accentColor: string;
+  quoteTitle: string;
+  estimateTitle: string;
+  invoiceTitle: string;
+  quotePrefix: string;
+  estimatePrefix: string;
+  invoicePrefix: string;
+  footerMessage: string;
+  showTaxNumber: boolean;
+  showServiceAddress: boolean;
+  showQtyAndUnitPrice: boolean;
+  showBlankSignatureLine: boolean;
+}
 
 export interface CustomerSignature {
   dataUrl: string;
@@ -62,6 +79,7 @@ export interface BusinessProfile {
   showPaymentQrOnPdf: boolean;
   eTransferEmail: string;
   paymentInstructions: string;
+  docStyle?: DocumentStyleSettings;
 }
 
 export interface Client {
