@@ -925,7 +925,7 @@ export function SettingsView({
                     {!isPro && <ProBadge />}
                   </div>
                   <p className="text-xs text-slate-500">
-                    Zero-backend sync to your hidden Google Drive App Data folder
+                    2-way smart sync to your personal Google Drive — quotes from phone &amp; desktop merge automatically without overwriting
                   </p>
                 </div>
               </div>
@@ -953,7 +953,7 @@ export function SettingsView({
             <div className="grid grid-cols-2 gap-3 rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
               <div>
                 <span className="block font-semibold uppercase tracking-wider text-[10px] text-slate-400">
-                  Last Backed Up
+                  Last Synced
                 </span>
                 <span
                   id="drive-last-backup-time"
@@ -986,7 +986,7 @@ export function SettingsView({
             <div className="space-y-1.5">
               <label htmlFor="google-client-id-input" className="label-text">
                 Google OAuth Client ID{' '}
-                {envClientId ? '(Overrides VITE_GOOGLE_CLIENT_ID)' : '(Optional for instant testing)'}
+                {envClientId ? '(Overrides built-in Client ID)' : '(Optional for instant testing)'}
               </label>
               <input
                 id="google-client-id-input"
@@ -997,7 +997,7 @@ export function SettingsView({
                 }
                 placeholder={
                   envClientId
-                    ? `Using env: ${envClientId.slice(0, 18)}…`
+                    ? `Built-in Client ID active (${envClientId.slice(0, 14)}…)`
                     : 'Paste Web Client ID (e.g. 123456-abc.apps.googleusercontent.com)'
                 }
                 className="input-field font-mono text-xs"
@@ -1013,11 +1013,11 @@ export function SettingsView({
             <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 cursor-pointer">
               <div>
                 <span className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                  Auto-Backup on Save
+                  Auto 2-Way Sync on Save
                   {!isPro && <ProBadge compact />}
                 </span>
                 <span className="block text-xs text-slate-500">
-                  Silently syncs to Google Drive whenever you save a quote or invoice
+                  Safely merges changes with Google Drive whenever you save a quote or invoice
                 </span>
               </div>
               <input
@@ -1054,8 +1054,8 @@ export function SettingsView({
                     <Cloud className="h-4 w-4" />
                   )}
                   {isPro
-                    ? 'Sign in & Connect Google Drive'
-                    : 'Unlock Google Drive Backup (Pro)'}
+                    ? 'Sign in & Sync Google Drive'
+                    : 'Unlock Google Drive Sync (Pro)'}
                 </button>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1071,7 +1071,7 @@ export function SettingsView({
                     ) : (
                       <CloudUpload className="h-4 w-4" />
                     )}
-                    Back Up Now
+                    Sync Now (2-Way)
                   </button>
 
                   <button
@@ -1088,7 +1088,7 @@ export function SettingsView({
                     ) : (
                       <CloudDownload className="h-4 w-4 text-blue-600" />
                     )}
-                    Restore from Drive
+                    Replace From Drive
                   </button>
                 </div>
               )}

@@ -121,6 +121,10 @@ export function loadAppData(): AppData {
           ...(parsed.business?.docStyle || {}),
         },
       },
+      businessUpdatedAt:
+        typeof parsed.businessUpdatedAt === 'string'
+          ? parsed.businessUpdatedAt
+          : undefined,
       serviceCatalog: migrateServiceCatalog(parsed.serviceCatalog),
       clients: Array.isArray(parsed.clients) ? parsed.clients : fallback.clients,
       quotes: Array.isArray(parsed.quotes)
@@ -129,6 +133,10 @@ export function loadAppData(): AppData {
       invoices: Array.isArray(parsed.invoices)
         ? parsed.invoices.map((i) => migrateInvoice(i))
         : fallback.invoices,
+      deletedIds:
+        parsed.deletedIds && typeof parsed.deletedIds === 'object'
+          ? parsed.deletedIds
+          : {},
       nextQuoteSeq:
         typeof parsed.nextQuoteSeq === 'number' && parsed.nextQuoteSeq >= 1000
           ? parsed.nextQuoteSeq
@@ -167,10 +175,12 @@ export function buildBackupPayload(data: AppData): BackupPayload {
     version: 3,
     exportedAt: new Date().toISOString(),
     business: data.business,
+    businessUpdatedAt: data.businessUpdatedAt,
     serviceCatalog: data.serviceCatalog,
     clients: data.clients,
     quotes: data.quotes,
     invoices: data.invoices,
+    deletedIds: data.deletedIds || {},
     nextQuoteSeq: data.nextQuoteSeq,
     nextEstimateSeq: data.nextEstimateSeq,
     nextInvoiceSeq: data.nextInvoiceSeq,
@@ -213,10 +223,18 @@ export function validateBackupPayload(input: unknown): BackupPayload {
         ...(biz.docStyle || {}),
       },
     },
+    businessUpdatedAt:
+      typeof obj.businessUpdatedAt === 'string'
+        ? obj.businessUpdatedAt
+        : undefined,
     serviceCatalog: migrateServiceCatalog(obj.serviceCatalog),
     clients: Array.isArray(obj.clients) ? (obj.clients as AppData['clients']) : [],
     quotes: (obj.quotes as Partial<Quote>[]).map((q) => migrateQuote(q)),
     invoices: (obj.invoices as Partial<Invoice>[]).map((i) => migrateInvoice(i)),
+    deletedIds:
+      obj.deletedIds && typeof obj.deletedIds === 'object'
+        ? (obj.deletedIds as Record<string, string>)
+        : {},
     nextQuoteSeq:
       typeof obj.nextQuoteSeq === 'number' && obj.nextQuoteSeq >= 1000
         ? obj.nextQuoteSeq

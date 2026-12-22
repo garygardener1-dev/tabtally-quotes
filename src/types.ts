@@ -181,10 +181,12 @@ export interface AppData {
   version: number;
   isPro: boolean;
   business: BusinessProfile;
+  businessUpdatedAt?: string;
   serviceCatalog: ServicePreset[];
   clients: Client[];
   quotes: Quote[];
   invoices: Invoice[];
+  deletedIds?: Record<string, string>; // doc/client id -> deletedAt ISO timestamp
   nextQuoteSeq: number;
   nextEstimateSeq: number;
   nextInvoiceSeq: number;
@@ -196,10 +198,12 @@ export interface BackupPayload {
   version: number;
   exportedAt: string;
   business: BusinessProfile;
+  businessUpdatedAt?: string;
   serviceCatalog?: ServicePreset[];
   clients: Client[];
   quotes: Quote[];
   invoices: Invoice[];
+  deletedIds?: Record<string, string>;
   nextQuoteSeq: number;
   nextEstimateSeq?: number;
   nextInvoiceSeq: number;

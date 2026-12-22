@@ -291,3 +291,59 @@ export async function downloadDriveBackup(
     modifiedTime: existing.modifiedTime || payload.exportedAt,
   };
 }
+
+/**
+ * 2-Way Smart Sync: downloads any existing Google Drive backup, merges quotes/invoices/clients
+ * by ID + timestamp so documents created on either phone or desktop are never lost,
+ * and uploads the merged state back to Google Drive.
+ */
+export async function smartSyncWithDrive(
+  accessToken: string,
+  localPayload: BackupPayload
+): Promise<{
+  mergedPayload: BackupPayload;
+  modifiedTime: string;
+  sizeKb: number;
+  stats: import('../utils/syncMerge').MergeStats;
+}> {
+  const { mergeBackups } = await import('../utils/syncMerge');
+  const existing = await findDriveBackupFile(accessToken);
+
+  if (!existing) {
+    const uploaded = await uploadDriveBackup(accessToken, localPayload);
+    return {
+      mergedPayload: localPayload,
+      modifiedTime: uploaded.modifiedTime,
+      sizeKb: uploaded.sizeKb,
+      stats: {
+        pulledNewQuotes: 0,
+        pulledNewInvoices: 0,
+        pulledUpdatedDocs: 0,
+        pushedLocalDocs: localPayload.quotes.length + localPayload.invoices.length,
+      },
+    };
+  }
+
+  const downloadUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+    existing.id
+  )}?alt=media`;
+  const response = await fetch(downloadUrl, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  await handleDriveResponse(response);
+  const rawJson = await response.json();
+  const remotePayload = validateBackupPayload(rawJson);
+
+  const { merged, stats } = mergeBackups(localPayload, remotePayload);
+  const uploaded = await uploadDriveBackup(accessToken, merged);
+
+  return {
+    mergedPayload: merged,
+    modifiedTime: uploaded.modifiedTime,
+    sizeKb: uploaded.sizeKb,
+    stats,
+  };
+}

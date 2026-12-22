@@ -36,7 +36,7 @@ import {
   getEffectiveGoogleClientId,
   requestGoogleDriveToken,
   revokeGoogleDriveToken,
-  uploadDriveBackup,
+  smartSyncWithDrive,
   type DriveSession,
 } from './services/googleDrive';
 import { generateAndDownloadPdf } from './services/pdfGenerator';
@@ -241,10 +241,21 @@ export default function App() {
         setCloudStatus('syncing');
         setCloudError(null);
         try {
-          const payload = buildBackupPayload(nextData);
-          const result = await uploadDriveBackup(driveSession.accessToken, payload);
+          const payload = buildBackupPayload(dataRef.current);
+          const result = await smartSyncWithDrive(driveSession.accessToken, payload);
+          const merged = result.mergedPayload;
           setData((prev) => ({
             ...prev,
+            business: merged.business,
+            businessUpdatedAt: merged.businessUpdatedAt ?? prev.businessUpdatedAt,
+            serviceCatalog: merged.serviceCatalog ?? prev.serviceCatalog,
+            clients: merged.clients,
+            quotes: merged.quotes,
+            invoices: merged.invoices,
+            deletedIds: merged.deletedIds ?? prev.deletedIds,
+            nextQuoteSeq: merged.nextQuoteSeq,
+            nextEstimateSeq: merged.nextEstimateSeq ?? prev.nextEstimateSeq,
+            nextInvoiceSeq: merged.nextInvoiceSeq,
             googleDrive: {
               ...prev.googleDrive,
               lastBackedUpAt: result.modifiedTime,
@@ -260,7 +271,7 @@ export default function App() {
           } else {
             setCloudStatus('error');
             setCloudError(
-              err instanceof Error ? err.message : 'Auto-backup to Google Drive failed.'
+              err instanceof Error ? err.message : 'Auto-sync with Google Drive failed.'
             );
           }
         }
@@ -513,6 +524,10 @@ export default function App() {
       const nextData: AppData = {
         ...prev,
         quotes: prev.quotes.filter((q) => q.id !== quoteId),
+        deletedIds: {
+          ...(prev.deletedIds || {}),
+          [quoteId]: new Date().toISOString(),
+        },
       };
       scheduleSilentAutoBackup(nextData);
       return nextData;
@@ -774,6 +789,10 @@ export default function App() {
       const nextData: AppData = {
         ...prev,
         invoices: prev.invoices.filter((i) => i.id !== invoiceId),
+        deletedIds: {
+          ...(prev.deletedIds || {}),
+          [invoiceId]: new Date().toISOString(),
+        },
       };
       scheduleSilentAutoBackup(nextData);
       return nextData;
@@ -801,6 +820,10 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       clients: prev.clients.filter((c) => c.id !== clientId),
+      deletedIds: {
+        ...(prev.deletedIds || {}),
+        [clientId]: new Date().toISOString(),
+      },
     }));
     notify('info', `Removed "${target.name}"`);
   };
@@ -810,6 +833,7 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       business: { ...prev.business, ...patch },
+      businessUpdatedAt: new Date().toISOString(),
     }));
   };
 
@@ -925,6 +949,32 @@ export default function App() {
     }
   };
 
+  // Helper to apply a merged Drive backup payload into React state
+  const applyMergedDrivePayload = (
+    merged: ReturnType<typeof buildBackupPayload>,
+    modifiedTime: string,
+    sizeKb: number
+  ) => {
+    setData((prev) => ({
+      ...prev,
+      business: merged.business,
+      businessUpdatedAt: merged.businessUpdatedAt ?? prev.businessUpdatedAt,
+      serviceCatalog: merged.serviceCatalog ?? prev.serviceCatalog,
+      clients: merged.clients,
+      quotes: merged.quotes,
+      invoices: merged.invoices,
+      deletedIds: merged.deletedIds ?? prev.deletedIds,
+      nextQuoteSeq: merged.nextQuoteSeq,
+      nextEstimateSeq: merged.nextEstimateSeq ?? prev.nextEstimateSeq,
+      nextInvoiceSeq: merged.nextInvoiceSeq,
+      googleDrive: {
+        ...prev.googleDrive,
+        lastBackedUpAt: modifiedTime,
+        lastBackupSizeKb: sizeKb,
+      },
+    }));
+  };
+
   // Google Drive Cloud Backup Actions
   const handleConnectDrive = async () => {
     const clientId = getEffectiveGoogleClientId(data.googleDrive.customClientId);
@@ -933,11 +983,23 @@ export default function App() {
     try {
       const session = await requestGoogleDriveToken(clientId, 'consent');
       setDriveSession(session);
+
+      // Immediately perform a safe 2-way smart merge sync upon connecting
+      const payload = buildBackupPayload(dataRef.current);
+      const result = await smartSyncWithDrive(session.accessToken, payload);
+      applyMergedDrivePayload(result.mergedPayload, result.modifiedTime, result.sizeKb);
       setCloudStatus('connected');
+
+      const pulledTotal =
+        result.stats.pulledNewQuotes +
+        result.stats.pulledNewInvoices +
+        result.stats.pulledUpdatedDocs;
       notify(
         'success',
-        'Connected to Google Drive',
-        'You can now back up, restore, and auto-sync your TabTally data.'
+        'Connected & Synced with Google Drive',
+        pulledTotal > 0
+          ? `Merged ${result.stats.pulledNewQuotes} quote(s) & ${result.stats.pulledNewInvoices} invoice(s) from your other device (${result.sizeKb} KB).`
+          : `All quotes, estimates & invoices are safely backed up (${result.sizeKb} KB).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to connect Google Drive.';
@@ -971,35 +1033,34 @@ export default function App() {
     try {
       const token = await ensureValidDriveToken();
       const payload = buildBackupPayload(dataRef.current);
-      const result = await uploadDriveBackup(token, payload);
-
-      setData((prev) => ({
-        ...prev,
-        googleDrive: {
-          ...prev.googleDrive,
-          lastBackedUpAt: result.modifiedTime,
-          lastBackupSizeKb: result.sizeKb,
-        },
-      }));
+      const result = await smartSyncWithDrive(token, payload);
+      applyMergedDrivePayload(result.mergedPayload, result.modifiedTime, result.sizeKb);
       setCloudStatus('connected');
+
+      const pulledTotal =
+        result.stats.pulledNewQuotes +
+        result.stats.pulledNewInvoices +
+        result.stats.pulledUpdatedDocs;
       notify(
         'success',
-        'Google Drive Backup Complete',
-        `Saved tabtally-quotes-backup.json (${result.sizeKb} KB) to your private App Data folder.`
+        '2-Way Google Drive Sync Complete',
+        pulledTotal > 0
+          ? `Pulled ${result.stats.pulledNewQuotes} new quote(s), ${result.stats.pulledNewInvoices} new invoice(s), and updated ${result.stats.pulledUpdatedDocs} item(s). Nothing overwritten!`
+          : `All devices are up to date (${result.sizeKb} KB saved privately in Google Drive).`
       );
     } catch (err) {
       const msg =
         err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED'
-          ? 'Google Drive session expired. Please reconnect to back up.'
+          ? 'Google Drive session expired. Please reconnect to sync.'
           : err instanceof Error
           ? err.message
-          : 'Google Drive backup failed.';
+          : 'Google Drive sync failed.';
       if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
         setDriveSession(null);
       }
       setCloudStatus('error');
       setCloudError(msg);
-      notify('error', 'Backup Failed', msg);
+      notify('error', 'Sync Failed', msg);
     }
   };
 
