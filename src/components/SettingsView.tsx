@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  BookOpen,
   Building2,
   CheckCircle2,
   Cloud,
@@ -74,6 +75,7 @@ interface SettingsViewProps {
   onResetSampleData: () => void;
   onOpenUpgrade: (reason?: string) => void;
   onOpenInstall: () => void;
+  onOpenUserGuide: () => void;
   onOpenDisclaimer: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
@@ -101,6 +103,7 @@ export function SettingsView({
   onResetSampleData,
   onOpenUpgrade,
   onOpenInstall,
+  onOpenUserGuide,
   onOpenDisclaimer,
   onNotify,
 }: SettingsViewProps) {
@@ -239,15 +242,27 @@ export function SettingsView({
           </p>
         </div>
 
-        <button
-          type="button"
-          id="settings-install-app-btn"
-          onClick={onOpenInstall}
-          className="btn-secondary text-xs sm:text-sm"
-        >
-          <Smartphone className="h-4 w-4 text-blue-600" />
-          Install App Guide
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="settings-user-guide-btn"
+            onClick={onOpenUserGuide}
+            className="btn-primary text-xs sm:text-sm py-2 px-3.5"
+          >
+            <BookOpen className="h-4 w-4" />
+            User Guide
+          </button>
+
+          <button
+            type="button"
+            id="settings-install-app-btn"
+            onClick={onOpenInstall}
+            className="btn-secondary text-xs sm:text-sm py-2 px-3.5"
+          >
+            <Smartphone className="h-4 w-4 text-blue-600" />
+            Install App Guide
+          </button>
+        </div>
       </div>
 
       {/* Plan & License Banner */}
@@ -1220,6 +1235,54 @@ export function SettingsView({
                 className="input-field resize-y text-xs"
               />
             </div>
+          </section>
+
+          {/* Built-in User Guide */}
+          <section className="card-surface p-5 sm:p-6 space-y-3 bg-gradient-to-br from-blue-50/60 via-white to-white border-blue-200/80">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                <BookOpen className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  User Guide &amp; How-To
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Step-by-step instructions for every feature (works offline)
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Learn how to set up your Price List, attach job-site photos, collect on-site customer signatures, add payment links &amp; QR codes, customize your PDF design, export CSV for tax time, and sync between your phone and computer.
+            </p>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {[
+                'Quick Start',
+                'Quotes & Estimates',
+                'Job Photos',
+                'Signatures',
+                'Payment QR',
+                'Design Studio',
+                '2-Way Sync',
+                'Tax CSV',
+              ].map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-blue-50 border border-blue-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              id="settings-open-user-guide-card-btn"
+              onClick={onOpenUserGuide}
+              className="btn-primary py-2.5 px-4 text-xs sm:text-sm w-full sm:w-auto"
+            >
+              <BookOpen className="h-4 w-4" />
+              Open User Guide (11 Topics)
+            </button>
           </section>
 
           {/* Legal & Billing Disclaimer */}

@@ -62,6 +62,7 @@ import { InstallModal } from './components/InstallModal';
 import { SendEmailModal } from './components/SendEmailModal';
 import { ShareMessageModal } from './components/ShareMessageModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
+import { UserGuideModal } from './components/UserGuideModal';
 import { ToastContainer } from './components/ToastContainer';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -96,6 +97,7 @@ export default function App() {
     reason?: string;
   }>({ open: false });
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [userGuideOpen, setUserGuideOpen] = useState(false);
   const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
   const [emailModal, setEmailModal] = useState<{
     open: boolean;
@@ -1644,6 +1646,7 @@ export default function App() {
             onResetSampleData={handleResetSampleData}
             onOpenUpgrade={openUpgrade}
             onOpenInstall={() => setInstallModalOpen(true)}
+            onOpenUserGuide={() => setUserGuideOpen(true)}
             onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
             onNotify={notify}
           />
@@ -1655,6 +1658,14 @@ export default function App() {
         <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center sm:justify-between gap-2">
           <span>TabTally Quote &amp; Invoice &bull; Quotes, Estimates &amp; Invoices</span>
           <div className="flex items-center gap-4">
+            <button
+              type="button"
+              id="footer-user-guide-btn"
+              onClick={() => setUserGuideOpen(true)}
+              className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
+            >
+              User Guide
+            </button>
             <button
               type="button"
               id="footer-disclaimer-btn"
@@ -1701,6 +1712,11 @@ export default function App() {
         isPro={data.isPro}
         onClose={() => setShareModal({ open: false, kind: 'quote', doc: null })}
         onShared={(msg) => notify('success', 'Ready to Share', msg)}
+      />
+
+      <UserGuideModal
+        isOpen={userGuideOpen}
+        onClose={() => setUserGuideOpen(false)}
       />
 
       <DisclaimerModal
