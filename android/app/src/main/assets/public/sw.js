@@ -8,17 +8,13 @@ const APP_SHELL_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
-  '/assets/dist-AelPLiQ7.js',
-  '/assets/esm-Bky3i1Rw.js',
-  '/assets/esm-COvIF0-w.js',
-  '/assets/html2canvas-DzO-RyFJ.js',
+  '/assets/html2canvas-DYRbz2tS.js',
   '/assets/index-CXUvIfSt.css',
-  '/assets/index-DJ4M0lLY.js',
-  '/assets/index.es-BGNdtmAS.js',
-  '/assets/jspdf.es.min-CuCT0Qsn.js',
+  '/assets/index-DeBeIYzp.js',
+  '/assets/index.es-pj-edU5Z.js',
+  '/assets/jspdf.es.min-pO1K8_gk.js',
+  '/assets/nativeShare-CWMs5miV.js',
   '/assets/purify.es-BKhw-OoW.js',
-  '/assets/web-CIh2b2gq.js',
-  '/assets/web-k5I5XZl9.js',
 ];
 
 self.addEventListener('install', (event) => {

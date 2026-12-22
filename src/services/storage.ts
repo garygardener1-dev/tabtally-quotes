@@ -115,23 +115,19 @@ export async function downloadBackupFile(data: AppData): Promise<void> {
   const datePart = new Date().toISOString().slice(0, 10);
   const filename = `tabtally-quotes-backup-${datePart}.json`;
 
-  const { Capacitor } = await import('@capacitor/core');
-  if (Capacitor.isNativePlatform()) {
-    const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([
-      import('@capacitor/filesystem'),
-      import('@capacitor/share'),
-    ]);
-    const saved = await Filesystem.writeFile({
-      path: filename,
-      data: json,
-      directory: Directory.Cache,
-      encoding: Encoding.UTF8,
-    });
-    await Share.share({
-      title: filename,
-      text: 'TabTally Quotes Backup File',
-      files: [saved.uri],
-      dialogTitle: `Save or Share ${filename}`,
+  const { isNativeAndroid, shareNativeFile } = await import('./nativeShare');
+  if (isNativeAndroid()) {
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const base64Data = btoa(binary);
+    await shareNativeFile({
+      filename,
+      base64Data,
+      mimeType: 'application/json',
+      title: 'TabTally Quotes Backup File',
     });
     return;
   }

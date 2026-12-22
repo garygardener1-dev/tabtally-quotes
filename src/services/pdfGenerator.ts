@@ -345,24 +345,15 @@ export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<st
     const filename =
       options.kind === 'quote' ? `Quote-${suffix}.pdf` : `Invoice-${suffix}.pdf`;
 
-    const { Capacitor } = await import('@capacitor/core');
-    if (Capacitor.isNativePlatform()) {
-      const [{ Filesystem, Directory }, { Share }] = await Promise.all([
-        import('@capacitor/filesystem'),
-        import('@capacitor/share'),
-      ]);
+    const { isNativeAndroid, shareNativeFile } = await import('./nativeShare');
+    if (isNativeAndroid()) {
       const dataUri = pdf.output('datauristring');
       const base64Data = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
-      const saved = await Filesystem.writeFile({
-        path: filename,
-        data: base64Data,
-        directory: Directory.Cache,
-      });
-      await Share.share({
-        title: filename,
-        text: `${options.kind === 'quote' ? 'Quote' : 'Invoice'} #${options.doc.number}`,
-        files: [saved.uri],
-        dialogTitle: `Save or Share ${filename}`,
+      await shareNativeFile({
+        filename,
+        base64Data,
+        mimeType: 'application/pdf',
+        title: `${options.kind === 'quote' ? 'Quote' : 'Invoice'} #${options.doc.number}`,
       });
     } else {
       pdf.save(filename);
