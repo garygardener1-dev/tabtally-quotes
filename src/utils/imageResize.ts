@@ -78,6 +78,11 @@ export function resizeLogoFile(file: File, maxWidth = 300): Promise<ResizedImage
   });
 }
 
+function isLikelyImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true;
+  return /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
+}
+
 /**
  * Resizes and compresses a job-site photo for Quote/Estimate attachments (max 900px, JPEG 0.76)
  * so photos look crisp inside PDFs while staying compact (~40-80 KB each) for offline storage.
@@ -87,21 +92,33 @@ export function resizeJobPhotoFile(
   maxDimension = 900
 ): Promise<ResizedImageResult> {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('Please select a valid photo (JPG, PNG, HEIC/WebP).'));
+    if (!isLikelyImageFile(file)) {
+      reject(new Error('Please select a valid photo (JPG, PNG, or WebP).'));
       return;
     }
 
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('The selected file is not a valid image.'));
-      img.onload = () => {
-        const largest = Math.max(img.width, img.height);
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    const cleanup = () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+
+    img.onerror = () => {
+      cleanup();
+      reject(
+        new Error(
+          `Could not load "${file.name}". If it's a HEIC photo on desktop, convert to JPG or PNG first.`
+        )
+      );
+    };
+
+    img.onload = () => {
+      try {
+        const largest = Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height);
         const scale = largest > maxDimension ? maxDimension / largest : 1;
-        const targetWidth = Math.max(1, Math.round(img.width * scale));
-        const targetHeight = Math.max(1, Math.round(img.height * scale));
+        const targetWidth = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+        const targetHeight = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
 
         const canvas = document.createElement('canvas');
         canvas.width = targetWidth;
@@ -109,6 +126,7 @@ export function resizeJobPhotoFile(
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
+          cleanup();
           reject(new Error('Canvas 2D context is not available in this browser.'));
           return;
         }
@@ -121,17 +139,19 @@ export function resizeJobPhotoFile(
 
         const base64 = canvas.toDataURL('image/jpeg', 0.76);
         const sizeKb = Math.max(1, Math.round((base64.length * 0.75) / 1024));
+        cleanup();
         resolve({
           base64,
           width: targetWidth,
           height: targetHeight,
           sizeKb,
         });
-      };
-
-      img.src = String(reader.result);
+      } catch {
+        cleanup();
+        reject(new Error(`Unable to process "${file.name}".`));
+      }
     };
 
-    reader.readAsDataURL(file);
+    img.src = objectUrl;
   });
 }

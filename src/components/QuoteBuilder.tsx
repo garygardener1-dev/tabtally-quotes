@@ -187,12 +187,8 @@ export function QuoteBuilder({
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const handlePhotoFilesSelected = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const fileList = e.target.files;
-    e.target.value = '';
-    if (!fileList || fileList.length === 0) return;
+  const processSelectedPhotoFiles = async (selectedFiles: File[]) => {
+    if (selectedFiles.length === 0) return;
 
     const remaining = MAX_PHOTOS_PER_DOC - photos.length;
     if (remaining <= 0) {
@@ -200,7 +196,7 @@ export function QuoteBuilder({
       return;
     }
 
-    const files = Array.from(fileList).slice(0, remaining);
+    const files = selectedFiles.slice(0, remaining);
     setPhotoError('');
     setIsProcessingPhotos(true);
 
@@ -226,6 +222,15 @@ export function QuoteBuilder({
     } finally {
       setIsProcessingPhotos(false);
     }
+  };
+
+  const handlePhotoFilesSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    // Copy File objects BEFORE clearing input.value (e.target.files is a live FileList!)
+    const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    await processSelectedPhotoFiles(selectedFiles);
   };
 
   const updatePhotoCaption = (id: string, caption: string) => {
@@ -661,11 +666,23 @@ export function QuoteBuilder({
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const dropped = e.dataTransfer?.files
+                    ? Array.from(e.dataTransfer.files)
+                    : [];
+                  void processSelectedPhotoFiles(dropped);
+                }}
                 className="w-full rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 py-6 px-4 text-center hover:border-blue-300 hover:bg-blue-50/30 transition-colors"
               >
                 <Camera className="mx-auto h-6 w-6 text-slate-400" />
                 <p className="mt-1.5 text-xs font-semibold text-slate-700">
-                  Tap to attach job-site or equipment photos
+                  Tap or drag &amp; drop job-site or equipment photos here
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Auto-compressed so your PDF &amp; backups stay fast offline
