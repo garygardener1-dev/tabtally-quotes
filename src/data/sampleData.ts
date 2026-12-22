@@ -215,9 +215,10 @@ export function createSampleInvoices(business: BusinessProfile): Invoice[] {
 export function createInitialAppData(): AppData {
   const business = { ...DEFAULT_BUSINESS_PROFILE };
   return {
-    version: 2,
+    version: 3,
     isPro: false,
     business,
+    serviceCatalog: GENERAL_SERVICE_PRESETS.map((p) => ({ ...p })),
     clients: createSampleClients(),
     quotes: createSampleQuotes(business),
     invoices: createSampleInvoices(business),

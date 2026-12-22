@@ -26,7 +26,13 @@ export function buildDefaultEmailDraft(
       ? 'Estimate'
       : 'Quote'
     : 'Invoice';
-  const totals = calculateTotals(doc.items, doc.taxRate);
+  const isPaidInvoice =
+    !isQuote && getEffectiveInvoiceStatus(doc as Invoice) === 'Paid';
+  const totals = calculateTotals(doc.items, doc.taxRate, {
+    discountType: doc.discountType,
+    discountValue: doc.discountValue,
+    amountPaid: !isQuote && !isPaidInvoice ? (doc as Invoice).amountPaid : 0,
+  });
   const senderName = business.name || 'TabTally';
   const dateLabel = isQuote ? 'Valid Until' : 'Due Date';
   const secondaryDate = isQuote
@@ -48,10 +54,14 @@ export function buildDefaultEmailDraft(
       ? `\n(${doc.photos.length} job-site photo${doc.photos.length === 1 ? '' : 's'} included in the attached PDF.)\n`
       : '';
 
-  // Build "How to Pay" block for unpaid invoices when configured
+  // Build "How to Pay" block for unpaid invoices when configured (using remaining Balance Due!)
   let paymentSection = '';
-  if (!isQuote && getEffectiveInvoiceStatus(doc as Invoice) !== 'Paid') {
-    const payment = resolveInvoicePayment(doc as Invoice, business, totals.total);
+  if (!isQuote && !isPaidInvoice) {
+    const payment = resolveInvoicePayment(
+      doc as Invoice,
+      business,
+      totals.balanceDue
+    );
     if (payment.hasAnyMethod) {
       const lines: string[] = ['How to Pay:'];
       if (payment.resolvedUrl) {
@@ -69,11 +79,32 @@ export function buildDefaultEmailDraft(
     }
   }
 
+  const displayAmount =
+    !isQuote && !isPaidInvoice && totals.amountPaid > 0
+      ? totals.balanceDue
+      : totals.total;
+
   const subject = `${docLabel} #${doc.number} from ${senderName} — ${formatMoney(
-    totals.total,
+    displayAmount,
     doc.currency,
     true
   )}`;
+
+  const discountLine =
+    totals.discountAmount > 0
+      ? `Discount${
+          doc.discountType === 'percent' ? ` (${doc.discountValue}%)` : ''
+        }: -${formatMoney(totals.discountAmount, doc.currency)}`
+      : '';
+
+  const depositLines =
+    !isQuote && !isPaidInvoice && totals.amountPaid > 0
+      ? [
+          `Invoice Total: ${formatMoney(totals.total, doc.currency, true)}`,
+          `Deposit / Paid: -${formatMoney(totals.amountPaid, doc.currency)}`,
+          `Balance Due: ${formatMoney(totals.balanceDue, doc.currency, true)}`,
+        ]
+      : [`Total: ${formatMoney(totals.total, doc.currency, true)}`];
 
   const body = [
     `Hi ${doc.clientName || 'there'},`,
@@ -91,11 +122,12 @@ export function buildDefaultEmailDraft(
     itemLines,
     '',
     `Subtotal: ${formatMoney(totals.subtotal, doc.currency)}`,
+    discountLine,
     `${doc.taxLabel || 'Tax'} (${doc.taxRate}%): ${formatMoney(
       totals.taxAmount,
       doc.currency
     )}`,
-    `Total: ${formatMoney(totals.total, doc.currency, true)}`,
+    ...depositLines,
     paymentSection,
     photoNote,
     doc.notes ? `Notes: ${doc.notes}\n` : '',
@@ -106,7 +138,10 @@ export function buildDefaultEmailDraft(
     business.phone || '',
     business.email || '',
   ]
-    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .filter((line, idx, arr) => {
+      if (line === '' && arr[idx - 1] === '') return false;
+      return true;
+    })
     .join('\n')
     .trim();
 

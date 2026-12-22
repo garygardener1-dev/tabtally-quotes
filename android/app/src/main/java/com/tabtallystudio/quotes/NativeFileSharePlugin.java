@@ -269,4 +269,29 @@ public class NativeFileSharePlugin extends Plugin {
             call.reject("Failed to open email app: " + e.getMessage(), e);
         }
     }
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text", "");
+        String title = call.getString("title", "Share via…");
+
+        if (text == null || text.trim().isEmpty()) {
+            call.reject("Missing text to share.");
+            return;
+        }
+
+        try {
+            Intent sendIntent = new Intent(Intent.ACTION_SEND);
+            sendIntent.setType("text/plain");
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+            sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+
+            Intent chooser = Intent.createChooser(sendIntent, title);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Failed to share text: " + e.getMessage(), e);
+        }
+    }
 }

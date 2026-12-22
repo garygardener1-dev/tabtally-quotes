@@ -16,11 +16,13 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Tag,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -29,10 +31,20 @@ import type {
   CloudStatus,
   CurrencyCode,
   GoogleDriveSettings,
+  ServicePreset,
 } from '../types';
-import { FREE_DOCUMENT_LIMIT, TAX_PRESETS } from '../data/sampleData';
+import {
+  FREE_DOCUMENT_LIMIT,
+  GENERAL_SERVICE_PRESETS,
+  TAX_PRESETS,
+} from '../data/sampleData';
 import { resizeLogoFile } from '../utils/imageResize';
-import { CURRENCIES, formatTimestamp } from '../utils/calculations';
+import {
+  CURRENCIES,
+  formatMoney,
+  formatTimestamp,
+  generateId,
+} from '../utils/calculations';
 import { isValidPaymentUrl, normalizePaymentUrl } from '../utils/paymentLinks';
 import { getEffectiveGoogleClientId } from '../services/googleDrive';
 import { ProBadge } from './StatusBadge';
@@ -41,6 +53,7 @@ interface SettingsViewProps {
   isPro: boolean;
   usedDocs: number;
   business: BusinessProfile;
+  serviceCatalog: ServicePreset[];
   googleDrive: GoogleDriveSettings;
   cloudStatus: CloudStatus;
   cloudError: string | null;
@@ -48,6 +61,7 @@ interface SettingsViewProps {
   isOnline: boolean;
   backupSizeKb: number;
   onUpdateBusiness: (patch: Partial<BusinessProfile>) => void;
+  onUpdateServiceCatalog: (catalog: ServicePreset[]) => void;
   onUpdateGoogleDrive: (patch: Partial<GoogleDriveSettings>) => void;
   onConnectDrive: () => Promise<void>;
   onDisconnectDrive: () => void;
@@ -66,6 +80,7 @@ export function SettingsView({
   isPro,
   usedDocs,
   business,
+  serviceCatalog,
   googleDrive,
   cloudStatus,
   cloudError,
@@ -73,6 +88,7 @@ export function SettingsView({
   isOnline,
   backupSizeKb,
   onUpdateBusiness,
+  onUpdateServiceCatalog,
   onUpdateGoogleDrive,
   onConnectDrive,
   onDisconnectDrive,
@@ -93,10 +109,53 @@ export function SettingsView({
     null | 'connect' | 'backup' | 'restore'
   >(null);
 
+  // New Service Catalog Item Draft
+  const [newSvcLabel, setNewSvcLabel] = useState('');
+  const [newSvcDesc, setNewSvcDesc] = useState('');
+  const [newSvcQty, setNewSvcQty] = useState('1');
+  const [newSvcPrice, setNewSvcPrice] = useState('');
+  const [newSvcTaxable, setNewSvcTaxable] = useState(true);
+
   const envClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   const effectiveClientId = getEffectiveGoogleClientId(googleDrive.customClientId);
   const paymentUrlValid = isValidPaymentUrl(business.paymentLinkUrl || '');
   const normalizedPaymentUrl = normalizePaymentUrl(business.paymentLinkUrl || '');
+
+  const handleAddServicePreset = () => {
+    const label = newSvcLabel.trim();
+    const desc = newSvcDesc.trim() || label;
+    if (!label) {
+      onNotify('error', 'Enter a service name', 'Give your saved item a short label.');
+      return;
+    }
+    const qty = Math.max(0.25, parseFloat(newSvcQty) || 1);
+    const price = Math.max(0, parseFloat(newSvcPrice) || 0);
+    const nextItem: ServicePreset = {
+      id: generateId('svc'),
+      label,
+      description: desc,
+      defaultQty: qty,
+      defaultPrice: price,
+      unitLabel: 'job',
+      taxable: newSvcTaxable,
+    };
+    onUpdateServiceCatalog([...serviceCatalog, nextItem]);
+    setNewSvcLabel('');
+    setNewSvcDesc('');
+    setNewSvcQty('1');
+    setNewSvcPrice('');
+    setNewSvcTaxable(true);
+    onNotify('success', 'Saved to Price List', `"${label}" is now ready for 1-tap quoting.`);
+  };
+
+  const handleDeleteServicePreset = (id: string) => {
+    onUpdateServiceCatalog(serviceCatalog.filter((s) => s.id !== id));
+  };
+
+  const handleResetServiceCatalog = () => {
+    onUpdateServiceCatalog(GENERAL_SERVICE_PRESETS.map((p) => ({ ...p })));
+    onNotify('info', 'Default presets restored');
+  };
 
   const handleLogoUploadClick = () => {
     if (!isPro) {
@@ -668,6 +727,162 @@ export function SettingsView({
                 >
                   Read Full Billing &amp; Liability Disclaimer
                 </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Saved Services & Price List */}
+          <section
+            id="service-catalog-section"
+            className="card-surface p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Tag className="h-5 w-5 text-blue-600 shrink-0" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Saved Services &amp; Price List ({serviceCatalog.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Your 1-tap quick-add buttons inside Quotes, Estimates &amp; Invoices
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetServiceCatalog}
+                className="text-xs font-semibold text-slate-500 hover:text-blue-700 hover:underline"
+              >
+                Reset Defaults
+              </button>
+            </div>
+
+            {/* Existing Items */}
+            <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+              {serviceCatalog.length === 0 ? (
+                <p className="p-4 text-xs text-slate-500 text-center">
+                  No saved items yet. Add your first service below.
+                </p>
+              ) : (
+                serviceCatalog.map((svc) => (
+                  <div
+                    key={svc.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 bg-white"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 truncate">
+                          {svc.label}
+                        </span>
+                        {!svc.taxable && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            Tax-exempt
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">
+                        {svc.description} &bull; Qty {svc.defaultQty}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-sm font-bold text-blue-700">
+                        {formatMoney(svc.defaultPrice, business.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteServicePreset(svc.id)}
+                        aria-label={`Remove ${svc.label}`}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Add New Service Form */}
+            <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                Add New Service or Material
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="new-svc-label" className="label-text text-[11px]">
+                    Short Button Name *
+                  </label>
+                  <input
+                    id="new-svc-label"
+                    type="text"
+                    value={newSvcLabel}
+                    onChange={(e) => setNewSvcLabel(e.target.value)}
+                    placeholder="e.g. Furnace Tune-Up"
+                    className="input-field py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-svc-price" className="label-text text-[11px]">
+                    Unit Price ({business.currency})
+                  </label>
+                  <input
+                    id="new-svc-price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={newSvcPrice}
+                    onChange={(e) => setNewSvcPrice(e.target.value)}
+                    placeholder="149.00"
+                    className="input-field py-2 text-xs font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="new-svc-desc" className="label-text text-[11px]">
+                    Full Line-Item Description (Optional)
+                  </label>
+                  <input
+                    id="new-svc-desc"
+                    type="text"
+                    value={newSvcDesc}
+                    onChange={(e) => setNewSvcDesc(e.target.value)}
+                    placeholder="e.g. Complete Annual Furnace Inspection, Filter & Safety Check"
+                    className="input-field py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-svc-qty" className="label-text text-[11px]">
+                    Default Qty / Hrs
+                  </label>
+                  <input
+                    id="new-svc-qty"
+                    type="number"
+                    min="0.25"
+                    step="0.25"
+                    value={newSvcQty}
+                    onChange={(e) => setNewSvcQty(e.target.value)}
+                    className="input-field py-2 text-xs font-mono"
+                  />
+                </div>
+                <div className="flex items-end justify-between gap-2 pb-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={newSvcTaxable}
+                      onChange={(e) => setNewSvcTaxable(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    Taxable
+                  </label>
+                  <button
+                    type="button"
+                    id="add-service-catalog-btn"
+                    onClick={handleAddServicePreset}
+                    className="btn-primary py-2 px-3.5 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Item
+                  </button>
+                </div>
               </div>
             </div>
           </section>

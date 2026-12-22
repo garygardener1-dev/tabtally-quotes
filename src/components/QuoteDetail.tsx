@@ -4,38 +4,53 @@ import {
   ArrowRight,
   Calendar,
   Camera,
+  CheckCircle2,
   CheckSquare,
+  Copy,
   Download,
   Edit3,
   FileCheck2,
   Loader2,
   Mail,
   MapPin,
+  MessageSquare,
+  PenTool,
   Phone,
   Square,
   Trash2,
   X,
 } from 'lucide-react';
-import type { LineItem, PhotoAttachment, Quote, QuoteStatus } from '../types';
+import type {
+  CustomerSignature,
+  LineItem,
+  PhotoAttachment,
+  Quote,
+  QuoteStatus,
+} from '../types';
 import {
   addDaysISO,
   calculateTotals,
   formatDisplayDate,
   formatMoney,
+  formatTimestamp,
   roundCurrency,
   todayISO,
 } from '../utils/calculations';
 import { DocTypeBadge, QuoteStatusBadge, SampleBadge } from './StatusBadge';
+import { SignaturePadModal } from './SignaturePadModal';
 
 interface QuoteDetailProps {
   quote: Quote;
   nextInvoiceNumber: string;
   onBack: () => void;
   onEdit: (quote: Quote) => void;
+  onDuplicate: (quote: Quote) => void;
   onDelete: (quoteId: string) => void;
   onStatusChange: (quoteId: string, status: QuoteStatus) => void;
+  onSaveSignature: (quoteId: string, signature: CustomerSignature | null) => void;
   onDownloadPdf: (quote: Quote) => Promise<void>;
   onOpenEmail: (quote: Quote) => void;
+  onOpenShare: (quote: Quote) => void;
   onConvertToInvoice: (
     quote: Quote,
     selectedItems: LineItem[],
@@ -50,10 +65,13 @@ export function QuoteDetail({
   nextInvoiceNumber,
   onBack,
   onEdit,
+  onDuplicate,
   onDelete,
   onStatusChange,
+  onSaveSignature,
   onDownloadPdf,
   onOpenEmail,
+  onOpenShare,
   onConvertToInvoice,
   onViewLinkedInvoice,
 }: QuoteDetailProps) {
@@ -64,13 +82,18 @@ export function QuoteDetail({
   const [carryPhotos, setCarryPhotos] = useState(true);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoAttachment | null>(null);
+  const [signatureModalOpen, setSignatureModalOpen] = useState(false);
 
   const photos = Array.isArray(quote.photos) ? quote.photos : [];
   const docLabel = quote.docType === 'Estimate' ? 'Estimate' : 'Quote';
 
   const fullTotals = useMemo(
-    () => calculateTotals(quote.items, quote.taxRate),
-    [quote.items, quote.taxRate]
+    () =>
+      calculateTotals(quote.items, quote.taxRate, {
+        discountType: quote.discountType,
+        discountValue: quote.discountValue,
+      }),
+    [quote.items, quote.taxRate, quote.discountType, quote.discountValue]
   );
 
   const selectedItems = useMemo(
@@ -79,8 +102,12 @@ export function QuoteDetail({
   );
 
   const selectedTotals = useMemo(
-    () => calculateTotals(selectedItems, quote.taxRate),
-    [selectedItems, quote.taxRate]
+    () =>
+      calculateTotals(selectedItems, quote.taxRate, {
+        discountType: quote.discountType,
+        discountValue: quote.discountValue,
+      }),
+    [selectedItems, quote.taxRate, quote.discountType, quote.discountValue]
   );
 
   const allSelected =
@@ -151,6 +178,12 @@ export function QuoteDetail({
               <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
                 {quote.currency}
               </span>
+              {quote.customerSignature && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Signed
+                </span>
+              )}
               {quote.isSample && <SampleBadge />}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -168,30 +201,50 @@ export function QuoteDetail({
             className="btn-primary px-4 py-2.5"
           >
             <Mail className="h-4 w-4" />
-            Send Email
+            Email
+          </button>
+          <button
+            type="button"
+            id="quote-share-text-btn"
+            onClick={() => onOpenShare(quote)}
+            className="btn-secondary px-3.5 py-2.5 border-emerald-200 text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100"
+          >
+            <MessageSquare className="h-4 w-4" />
+            Text / Share
           </button>
           <button
             type="button"
             id="quote-download-pdf-btn"
             onClick={handlePdfClick}
             disabled={isGeneratingPdf}
-            className="btn-secondary px-4 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
+            className="btn-secondary px-3.5 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
           >
             {isGeneratingPdf ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Download className="h-4 w-4" />
             )}
-            Download PDF
+            PDF
           </button>
           <button
             type="button"
             id="quote-edit-btn"
             onClick={() => onEdit(quote)}
-            className="btn-secondary px-3.5 py-2.5"
+            className="btn-secondary px-3 py-2.5"
+            title={`Edit ${docLabel}`}
           >
             <Edit3 className="h-4 w-4" />
-            Edit
+            <span className="hidden sm:inline">Edit</span>
+          </button>
+          <button
+            type="button"
+            id="quote-duplicate-btn"
+            onClick={() => onDuplicate(quote)}
+            className="btn-secondary px-3 py-2.5"
+            title={`Duplicate ${docLabel}`}
+          >
+            <Copy className="h-4 w-4" />
+            <span className="hidden sm:inline">Duplicate</span>
           </button>
           <button
             type="button"
@@ -386,6 +439,19 @@ export function QuoteDetail({
                     {formatMoney(fullTotals.subtotal, quote.currency)}
                   </span>
                 </div>
+                {fullTotals.discountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>
+                      Discount
+                      {quote.discountType === 'percent'
+                        ? ` (${quote.discountValue}%)`
+                        : ''}
+                    </span>
+                    <span className="font-mono font-semibold">
+                      &minus;{formatMoney(fullTotals.discountAmount, quote.currency)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-600">
                   <span>
                     {quote.taxLabel} ({quote.taxRate}%)
@@ -402,6 +468,80 @@ export function QuoteDetail({
                 </div>
               </div>
             </div>
+          </section>
+
+          {/* On-Site Customer Signature & Approval */}
+          <section className="card-surface p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PenTool className="h-4 w-4 text-blue-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    On-Site Customer Signature &amp; Approval
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Let your customer sign with their finger right on your phone or tablet
+                  </p>
+                </div>
+              </div>
+
+              {quote.customerSignature ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSignatureModalOpen(true)}
+                    className="btn-secondary py-1.5 px-3 text-xs"
+                  >
+                    Re-Sign
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSaveSignature(quote.id, null)}
+                    className="text-xs font-semibold text-rose-600 hover:underline px-1.5"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  id="open-signature-pad-btn"
+                  onClick={() => setSignatureModalOpen(true)}
+                  className="btn-primary py-2 px-3.5 text-xs"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  Sign &amp; Approve
+                </button>
+              )}
+            </div>
+
+            {quote.customerSignature ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="bg-white rounded-xl border border-emerald-200/80 p-2 inline-flex items-center justify-center max-w-[260px]">
+                  <img
+                    src={quote.customerSignature.dataUrl}
+                    alt={`Signature of ${quote.customerSignature.signerName}`}
+                    className="max-h-20 w-auto object-contain"
+                  />
+                </div>
+                <div className="text-xs space-y-1">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Approved &amp; Signed
+                  </span>
+                  <p className="font-bold text-slate-900 text-sm">
+                    {quote.customerSignature.signerName}
+                  </p>
+                  <p className="text-slate-500">
+                    Signed {formatTimestamp(quote.customerSignature.signedAt)} &bull; Included on PDF
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl px-3.5 py-2.5">
+                Not signed yet. Tap <strong>Sign &amp; Approve</strong> while on site to capture customer approval directly onto the PDF.
+              </p>
+            )}
           </section>
 
           {/* Attached Job Site Photos */}
@@ -541,6 +681,19 @@ export function QuoteDetail({
                 {formatMoney(selectedTotals.subtotal, quote.currency)}
               </span>
             </div>
+            {selectedTotals.discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>
+                  Discount
+                  {quote.discountType === 'percent'
+                    ? ` (${quote.discountValue}%)`
+                    : ''}
+                </span>
+                <span className="font-mono font-semibold">
+                  &minus;{formatMoney(selectedTotals.discountAmount, quote.currency)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600">
               <span>
                 {quote.taxLabel} ({quote.taxRate}%)
@@ -580,6 +733,17 @@ export function QuoteDetail({
           )}
         </aside>
       </div>
+
+      {/* Customer Signature Modal */}
+      <SignaturePadModal
+        isOpen={signatureModalOpen}
+        docLabel={docLabel}
+        docNumber={quote.number}
+        totalFormatted={formatMoney(fullTotals.total, quote.currency, true)}
+        defaultSignerName={quote.customerSignature?.signerName || quote.clientName}
+        onClose={() => setSignatureModalOpen(false)}
+        onSave={(sig) => onSaveSignature(quote.id, sig)}
+      />
 
       {/* Photo Lightbox */}
       {lightboxPhoto && (

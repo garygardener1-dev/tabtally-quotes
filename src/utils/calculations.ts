@@ -1,6 +1,7 @@
 import type {
   CurrencyCode,
   CurrencyOption,
+  DiscountType,
   Invoice,
   InvoiceStatus,
   LineItem,
@@ -39,14 +40,28 @@ export function getCurrencyOption(code: CurrencyCode | string): CurrencyOption {
 
 export interface DocumentTotals {
   subtotal: number;
+  discountAmount: number;
+  discountedSubtotal: number;
   taxableSubtotal: number;
   taxAmount: number;
   total: number;
+  amountPaid: number;
+  balanceDue: number;
 }
 
-export function calculateTotals(items: LineItem[], taxRate: number): DocumentTotals {
+export interface TotalsOptions {
+  discountType?: DiscountType;
+  discountValue?: number;
+  amountPaid?: number;
+}
+
+export function calculateTotals(
+  items: LineItem[],
+  taxRate: number,
+  options?: TotalsOptions
+): DocumentTotals {
   let subtotal = 0;
-  let taxableSubtotal = 0;
+  let rawTaxableSubtotal = 0;
 
   for (const item of items) {
     const qty = Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 0;
@@ -54,17 +69,57 @@ export function calculateTotals(items: LineItem[], taxRate: number): DocumentTot
     const lineTotal = roundCurrency(qty * price);
     subtotal += lineTotal;
     if (item.taxable) {
-      taxableSubtotal += lineTotal;
+      rawTaxableSubtotal += lineTotal;
     }
   }
 
   subtotal = roundCurrency(subtotal);
-  taxableSubtotal = roundCurrency(taxableSubtotal);
+  rawTaxableSubtotal = roundCurrency(rawTaxableSubtotal);
+
+  const rawDiscountVal =
+    options?.discountValue && Number.isFinite(options.discountValue)
+      ? Math.max(0, options.discountValue)
+      : 0;
+  const discountType: DiscountType =
+    options?.discountType === 'fixed' ? 'fixed' : 'percent';
+
+  let discountAmount = 0;
+  if (rawDiscountVal > 0 && subtotal > 0) {
+    if (discountType === 'fixed') {
+      discountAmount = roundCurrency(Math.min(subtotal, rawDiscountVal));
+    } else {
+      const clampedPct = Math.min(100, rawDiscountVal);
+      discountAmount = roundCurrency((subtotal * clampedPct) / 100);
+    }
+  }
+
+  const discountedSubtotal = roundCurrency(Math.max(0, subtotal - discountAmount));
+  const taxableSubtotal =
+    discountAmount > 0 && subtotal > 0
+      ? roundCurrency(rawTaxableSubtotal * (discountedSubtotal / subtotal))
+      : rawTaxableSubtotal;
+
   const safeRate = Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0;
   const taxAmount = roundCurrency((taxableSubtotal * safeRate) / 100);
-  const total = roundCurrency(subtotal + taxAmount);
+  const total = roundCurrency(discountedSubtotal + taxAmount);
 
-  return { subtotal, taxableSubtotal, taxAmount, total };
+  const rawPaid =
+    options?.amountPaid && Number.isFinite(options.amountPaid)
+      ? Math.max(0, options.amountPaid)
+      : 0;
+  const amountPaid = roundCurrency(Math.min(total, rawPaid));
+  const balanceDue = roundCurrency(Math.max(0, total - amountPaid));
+
+  return {
+    subtotal,
+    discountAmount,
+    discountedSubtotal,
+    taxableSubtotal,
+    taxAmount,
+    total,
+    amountPaid,
+    balanceDue,
+  };
 }
 
 export function roundCurrency(value: number): number {

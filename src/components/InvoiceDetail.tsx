@@ -10,12 +10,14 @@ import {
   Copy,
   CreditCard,
   Download,
+  Edit3,
   ExternalLink,
   FileText,
   Globe,
   Loader2,
   Mail,
   MapPin,
+  MessageSquare,
   Phone,
   QrCode,
   Settings,
@@ -41,11 +43,14 @@ interface InvoiceDetailProps {
   invoice: Invoice;
   business: BusinessProfile;
   onBack: () => void;
+  onEdit: (invoice: Invoice) => void;
+  onDuplicate: (invoice: Invoice) => void;
   onTogglePaid: (invoiceId: string) => void;
   onUpdateInvoice: (invoice: Invoice) => void;
   onDelete: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
   onOpenEmail: (invoice: Invoice) => void;
+  onOpenShare: (invoice: Invoice) => void;
   onViewSourceQuote?: (quoteId: string) => void;
   onOpenDisclaimer: () => void;
   onGoToPaymentSettings: () => void;
@@ -55,11 +60,14 @@ export function InvoiceDetail({
   invoice,
   business,
   onBack,
+  onEdit,
+  onDuplicate,
   onTogglePaid,
   onUpdateInvoice,
   onDelete,
   onDownloadPdf,
   onOpenEmail,
+  onOpenShare,
   onViewSourceQuote,
   onOpenDisclaimer,
   onGoToPaymentSettings,
@@ -71,9 +79,13 @@ export function InvoiceDetail({
 
   const effectiveStatus = getEffectiveInvoiceStatus(invoice);
   const isPaid = effectiveStatus === 'Paid';
-  const totals = calculateTotals(invoice.items, invoice.taxRate);
+  const totals = calculateTotals(invoice.items, invoice.taxRate, {
+    discountType: invoice.discountType,
+    discountValue: invoice.discountValue,
+    amountPaid: isPaid ? undefined : invoice.amountPaid,
+  });
   const photos = Array.isArray(invoice.photos) ? invoice.photos : [];
-  const payment = resolveInvoicePayment(invoice, business, totals.total);
+  const payment = resolveInvoicePayment(invoice, business, totals.balanceDue);
   const customLinkValid = isValidPaymentUrl(invoice.paymentLinkOverride || '');
 
   const handleDownloadPdf = async () => {
@@ -151,33 +163,20 @@ export function InvoiceDetail({
             type="button"
             id="invoice-send-email-btn"
             onClick={() => onOpenEmail(invoice)}
-            className="btn-primary px-4 py-2.5"
+            className="btn-primary px-3.5 py-2.5"
           >
             <Mail className="h-4 w-4" />
-            Send Email
+            Email
           </button>
 
           <button
             type="button"
-            id="invoice-toggle-paid-btn"
-            onClick={() => onTogglePaid(invoice.id)}
-            className={
-              isPaid
-                ? 'btn-secondary px-4 py-2.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100'
-                : 'btn-emerald px-4 py-2.5'
-            }
+            id="invoice-share-text-btn"
+            onClick={() => onOpenShare(invoice)}
+            className="btn-secondary px-3.5 py-2.5 border-emerald-200 text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100"
           >
-            {isPaid ? (
-              <>
-                <Clock className="h-4 w-4" />
-                Mark Unpaid
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                Mark Paid
-              </>
-            )}
+            <MessageSquare className="h-4 w-4" />
+            Text / Share
           </button>
 
           <button
@@ -185,14 +184,36 @@ export function InvoiceDetail({
             id="invoice-download-pdf-btn"
             onClick={handleDownloadPdf}
             disabled={isGeneratingPdf}
-            className="btn-secondary px-4 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
+            className="btn-secondary px-3.5 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
           >
             {isGeneratingPdf ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Download className="h-4 w-4" />
             )}
-            Download PDF
+            PDF
+          </button>
+
+          <button
+            type="button"
+            id="invoice-edit-btn"
+            onClick={() => onEdit(invoice)}
+            className="btn-secondary px-3 py-2.5"
+            title="Edit Invoice"
+          >
+            <Edit3 className="h-4 w-4" />
+            <span className="hidden sm:inline">Edit</span>
+          </button>
+
+          <button
+            type="button"
+            id="invoice-duplicate-btn"
+            onClick={() => onDuplicate(invoice)}
+            className="btn-secondary px-3 py-2.5"
+            title="Duplicate Invoice"
+          >
+            <Copy className="h-4 w-4" />
+            <span className="hidden sm:inline">Duplicate</span>
           </button>
 
           <button
@@ -591,6 +612,19 @@ export function InvoiceDetail({
                 {formatMoney(totals.subtotal, invoice.currency)}
               </span>
             </div>
+            {totals.discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>
+                  Discount
+                  {invoice.discountType === 'percent'
+                    ? ` (${invoice.discountValue}%)`
+                    : ''}
+                </span>
+                <span className="font-mono font-semibold">
+                  &minus;{formatMoney(totals.discountAmount, invoice.currency)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-slate-600">
               <span>
                 {invoice.taxLabel} ({invoice.taxRate}%)
@@ -599,6 +633,24 @@ export function InvoiceDetail({
                 {formatMoney(totals.taxAmount, invoice.currency)}
               </span>
             </div>
+
+            {!isPaid && totals.amountPaid > 0 && (
+              <>
+                <div className="flex justify-between text-slate-700 font-semibold border-t border-slate-200 pt-2">
+                  <span>Invoice Total</span>
+                  <span className="font-mono">
+                    {formatMoney(totals.total, invoice.currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-emerald-700">
+                  <span>Deposit / Paid</span>
+                  <span className="font-mono font-semibold">
+                    &minus;{formatMoney(totals.amountPaid, invoice.currency)}
+                  </span>
+                </div>
+              </>
+            )}
+
             <div className="flex items-center justify-between border-t-2 border-blue-600/20 pt-3 gap-2">
               <span className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
                 {isPaid ? 'Total Paid' : 'Balance Due'}
@@ -608,12 +660,46 @@ export function InvoiceDetail({
                   isPaid ? 'text-emerald-700' : 'text-blue-700'
                 }`}
               >
-                {formatMoney(totals.total, invoice.currency, true)}
+                {formatMoney(
+                  isPaid ? totals.total : totals.balanceDue,
+                  invoice.currency,
+                  true
+                )}
               </span>
             </div>
           </div>
 
-          <div className="pt-2 space-y-2.5">
+          {/* Quick Deposit / Partial Payment Entry */}
+          {!isPaid && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-1.5">
+              <label
+                htmlFor="invoice-detail-deposit-input"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-600"
+              >
+                Deposit / Partial Payment ({invoice.currency})
+              </label>
+              <input
+                id="invoice-detail-deposit-input"
+                type="number"
+                min="0"
+                max={totals.total}
+                step="0.01"
+                value={invoice.amountPaid || ''}
+                onChange={(e) => {
+                  const val = Math.max(0, parseFloat(e.target.value) || 0);
+                  onUpdateInvoice({
+                    ...invoice,
+                    amountPaid: Math.min(totals.total, val),
+                    updatedAt: new Date().toISOString(),
+                  });
+                }}
+                placeholder="0.00"
+                className="input-field py-2 text-xs font-mono"
+              />
+            </div>
+          )}
+
+          <div className="pt-1 space-y-2.5">
             <button
               type="button"
               onClick={() => onOpenEmail(invoice)}
@@ -621,6 +707,15 @@ export function InvoiceDetail({
             >
               <Mail className="h-4 w-4" />
               Send by Email
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenShare(invoice)}
+              className="w-full btn-secondary py-2.5 border-emerald-200 text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100"
+            >
+              <MessageSquare className="h-4 w-4" />
+              Text / WhatsApp Share
             </button>
 
             <button

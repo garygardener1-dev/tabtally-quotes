@@ -55,7 +55,10 @@ export function QuotesListView({
     const currenciesUsed = new Set<CurrencyCode>();
 
     for (const q of quotes) {
-      const t = calculateTotals(q.items, q.taxRate).total;
+      const t = calculateTotals(q.items, q.taxRate, {
+        discountType: q.discountType,
+        discountValue: q.discountValue,
+      }).total;
       if (q.status !== 'Converted') {
         activeTotal += t;
         currenciesUsed.add(q.currency);
@@ -287,7 +290,10 @@ export function QuotesListView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((quote) => {
-            const totals = calculateTotals(quote.items, quote.taxRate);
+            const totals = calculateTotals(quote.items, quote.taxRate, {
+              discountType: quote.discountType,
+              discountValue: quote.discountValue,
+            });
             const photoCount = Array.isArray(quote.photos) ? quote.photos.length : 0;
 
             return (
@@ -312,6 +318,11 @@ export function QuotesListView({
                       </span>
                       <DocTypeBadge docType={quote.docType || 'Quote'} />
                       <QuoteStatusBadge status={quote.status} />
+                      {quote.customerSignature && (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          Signed
+                        </span>
+                      )}
                       {quote.isSample && <SampleBadge />}
                     </div>
                     <div className="text-right shrink-0">

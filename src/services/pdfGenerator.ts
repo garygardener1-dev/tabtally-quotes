@@ -4,6 +4,7 @@ import {
   extractNumericSuffix,
   formatDisplayDate,
   formatMoney,
+  formatTimestamp,
   getCurrencyOption,
   getEffectiveInvoiceStatus,
   roundCurrency,
@@ -76,9 +77,14 @@ function buildMainLetterheadHtml({
   const quoteDoc = isQuote ? (doc as Quote) : null;
   const docLabel = isQuote ? (quoteDoc?.docType === 'Estimate' ? 'Estimate' : 'Quote') : 'Invoice';
   const title = docLabel.toUpperCase();
-  const totals = calculateTotals(doc.items, doc.taxRate);
-  const currencyOpt = getCurrencyOption(doc.currency);
   const invoiceStatus = !isQuote ? getEffectiveInvoiceStatus(doc as Invoice) : null;
+  const isPaidInvoice = !isQuote && invoiceStatus === 'Paid';
+  const totals = calculateTotals(doc.items, doc.taxRate, {
+    discountType: doc.discountType,
+    discountValue: doc.discountValue,
+    amountPaid: !isQuote && !isPaidInvoice ? (doc as Invoice).amountPaid : 0,
+  });
+  const currencyOpt = getCurrencyOption(doc.currency);
   const dateLabel = isQuote ? 'Valid Until' : 'Due Date';
   const secondaryDate = isQuote ? (doc as Quote).validUntil : (doc as Invoice).dueDate;
 
@@ -285,25 +291,69 @@ function buildMainLetterheadHtml({
 
         <!-- Totals Box -->
         <div style="display: flex; justify-content: flex-end; margin-bottom: 24px;">
-          <div style="width: 310px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px;">
+          <div style="width: 320px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px;">
             <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-bottom: 8px;">
               <span>Subtotal</span>
               <span style="font-family: 'JetBrains Mono', monospace; color: #0f172a; font-weight: 600;">${escapeHtml(
                 formatMoney(totals.subtotal, doc.currency)
               )}</span>
             </div>
+            ${
+              totals.discountAmount > 0
+                ? `<div style="display: flex; justify-content: space-between; font-size: 13px; color: #047857; margin-bottom: 8px;">
+                    <span>Discount${
+                      doc.discountType === 'percent' ? ` (${doc.discountValue}%)` : ''
+                    }</span>
+                    <span style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">&minus;${escapeHtml(
+                      formatMoney(totals.discountAmount, doc.currency)
+                    )}</span>
+                  </div>`
+                : ''
+            }
             <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-bottom: 12px;">
               <span>${escapeHtml(doc.taxLabel || 'Tax')} (${doc.taxRate}%)</span>
               <span style="font-family: 'JetBrains Mono', monospace; color: #0f172a; font-weight: 600;">${escapeHtml(
                 formatMoney(totals.taxAmount, doc.currency)
               )}</span>
             </div>
+            ${
+              !isQuote && !isPaidInvoice && totals.amountPaid > 0
+                ? `<div style="display: flex; justify-content: space-between; font-size: 13px; color: #334155; font-weight: 700; padding-top: 8px; border-top: 1px solid #e2e8f0; margin-bottom: 6px;">
+                    <span>Invoice Total</span>
+                    <span style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(
+                      formatMoney(totals.total, doc.currency)
+                    )}</span>
+                  </div>
+                  <div style="display: flex; justify-content: space-between; font-size: 13px; color: #047857; margin-bottom: 10px;">
+                    <span>Deposit / Paid</span>
+                    <span style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">&minus;${escapeHtml(
+                      formatMoney(totals.amountPaid, doc.currency)
+                    )}</span>
+                  </div>`
+                : ''
+            }
             <div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid #2563eb; gap: 12px;">
               <span style="font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.04em;">
-                ${totalLabel}
+                ${
+                  !isQuote && isPaidInvoice
+                    ? 'Total Paid'
+                    : !isQuote && totals.amountPaid > 0
+                    ? 'Balance Due'
+                    : totalLabel
+                }
               </span>
-              <span style="font-size: 18px; font-weight: 800; color: #2563eb; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
-                ${escapeHtml(formatMoney(totals.total, doc.currency, true))}
+              <span style="font-size: 18px; font-weight: 800; color: ${
+                isPaidInvoice ? '#047857' : '#2563eb'
+              }; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
+                ${escapeHtml(
+                  formatMoney(
+                    !isQuote && !isPaidInvoice && totals.amountPaid > 0
+                      ? totals.balanceDue
+                      : totals.total,
+                    doc.currency,
+                    true
+                  )
+                )}
               </span>
             </div>
           </div>
@@ -320,6 +370,38 @@ function buildMainLetterheadHtml({
             <div style="font-size: 12.5px; color: #334155; line-height: 1.6;">
               ${nl2br(doc.notes)}
             </div>
+          </div>
+        `
+            : ''
+        }
+
+        <!-- Customer Approval & Signature (Signed Quotes / Estimates) -->
+        ${
+          isQuote && quoteDoc?.customerSignature
+            ? `
+          <div style="margin-top: 18px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px 18px;">
+            <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="vertical-align: middle; padding-right: 16px;">
+                  <div style="font-size: 11px; font-weight: 800; color: #047857; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 5px;">
+                    Customer Approval &amp; Signature
+                  </div>
+                  <div style="font-size: 13.5px; font-weight: 700; color: #0f172a;">
+                    Approved by ${escapeHtml(quoteDoc.customerSignature.signerName)}
+                  </div>
+                  <div style="font-size: 11.5px; color: #475569; margin-top: 3px;">
+                    Signed on ${escapeHtml(
+                      formatTimestamp(quoteDoc.customerSignature.signedAt)
+                    )}
+                  </div>
+                </td>
+                <td style="width: 210px; vertical-align: middle; text-align: right;">
+                  <div style="display: inline-block; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px;">
+                    <img src="${quoteDoc.customerSignature.dataUrl}" alt="Customer Signature" style="max-width: 185px; max-height: 62px; width: auto; height: auto; display: block;" />
+                  </div>
+                </td>
+              </tr>
+            </table>
           </div>
         `
             : ''
@@ -375,7 +457,7 @@ function buildMainLetterheadHtml({
                   }
                   <div style="font-size: 10.5px; color: #64748b; margin-top: 8px;">
                     Please verify the invoice balance due (${escapeHtml(
-                      formatMoney(totals.total, doc.currency, true)
+                      formatMoney(totals.balanceDue, doc.currency, true)
                     )}) and include <strong>#${escapeHtml(doc.number)}</strong> as your payment reference.
                   </div>
                 </td>
@@ -608,11 +690,16 @@ export async function generatePdfArtifact(
     options.kind === 'invoice' &&
     getEffectiveInvoiceStatus(options.doc as Invoice) !== 'Paid'
   ) {
-    const totals = calculateTotals(options.doc.items, options.doc.taxRate);
+    const inv = options.doc as Invoice;
+    const totals = calculateTotals(inv.items, inv.taxRate, {
+      discountType: inv.discountType,
+      discountValue: inv.discountValue,
+      amountPaid: inv.amountPaid,
+    });
     const resolved = resolveInvoicePayment(
-      options.doc as Invoice,
+      inv,
       options.business,
-      totals.total
+      totals.balanceDue
     );
     if (resolved.hasAnyMethod) {
       payment = resolved;

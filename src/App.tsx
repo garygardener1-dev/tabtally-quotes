@@ -5,6 +5,7 @@ import type {
   BusinessProfile,
   Client,
   CloudStatus,
+  CustomerSignature,
   GoogleDriveSettings,
   Invoice,
   LineItem,
@@ -12,6 +13,7 @@ import type {
   Quote,
   QuoteDocType,
   QuoteStatus,
+  ServicePreset,
   ToastItem,
 } from './types';
 import {
@@ -38,8 +40,9 @@ import {
   type DriveSession,
 } from './services/googleDrive';
 import { generateAndDownloadPdf } from './services/pdfGenerator';
+import { exportInvoicesCsv } from './services/csvExport';
 import type { EmailSendResult } from './services/emailService';
-import { generateId, todayISO } from './utils/calculations';
+import { addDaysISO, generateId, todayISO } from './utils/calculations';
 import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { QuotesListView } from './components/QuotesListView';
@@ -52,6 +55,7 @@ import { SettingsView } from './components/SettingsView';
 import { UpgradeModal } from './components/UpgradeModal';
 import { InstallModal } from './components/InstallModal';
 import { SendEmailModal } from './components/SendEmailModal';
+import { ShareMessageModal } from './components/ShareMessageModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { ToastContainer } from './components/ToastContainer';
 
@@ -66,6 +70,11 @@ type ScreenView =
       type: 'quote-builder';
       quote: Quote | null;
       initialDocType?: QuoteDocType;
+      initialClient?: Client | null;
+    }
+  | {
+      type: 'invoice-builder';
+      invoice: Invoice | null;
       initialClient?: Client | null;
     }
   | { type: 'quote-detail'; quoteId: string }
@@ -84,6 +93,11 @@ export default function App() {
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
   const [emailModal, setEmailModal] = useState<{
+    open: boolean;
+    kind: 'quote' | 'invoice';
+    doc: Quote | Invoice | null;
+  }>({ open: false, kind: 'quote', doc: null });
+  const [shareModal, setShareModal] = useState<{
     open: boolean;
     kind: 'quote' | 'invoice';
     doc: Quote | Invoice | null;
@@ -396,6 +410,91 @@ export default function App() {
     });
   };
 
+  const handleSaveQuoteSignature = (
+    quoteId: string,
+    signature: CustomerSignature | null
+  ) => {
+    const now = new Date().toISOString();
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        quotes: prev.quotes.map((q) => {
+          if (q.id !== quoteId) return q;
+          return {
+            ...q,
+            customerSignature: signature,
+            status:
+              signature && q.status !== 'Converted' ? 'Approved' : q.status,
+            updatedAt: now,
+          };
+        }),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    if (signature) {
+      notify(
+        'success',
+        'Customer Signature Saved',
+        `Approved by ${signature.signerName} — included automatically on PDF.`
+      );
+    } else {
+      notify('info', 'Customer signature cleared');
+    }
+  };
+
+  const handleDuplicateQuote = (quote: Quote) => {
+    if (!ensureCanCreateDocument('duplicate quotes & estimates without limits')) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const today = todayISO();
+    const isEstimate = quote.docType === 'Estimate';
+    const nextNum = isEstimate
+      ? `EST-${data.nextEstimateSeq}`
+      : `QT-${data.nextQuoteSeq}`;
+
+    const cloned: Quote = {
+      ...quote,
+      id: generateId('quote'),
+      number: nextNum,
+      issueDate: today,
+      validUntil: addDaysISO(today, 14),
+      status: 'Draft',
+      items: quote.items.map((it) => ({ ...it, id: generateId('item') })),
+      photos: Array.isArray(quote.photos)
+        ? quote.photos.map((p) => ({ ...p, id: generateId('photo') }))
+        : [],
+      customerSignature: null,
+      convertedInvoiceId: undefined,
+      convertedInvoiceNumber: undefined,
+      isSample: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        quotes: [cloned, ...prev.quotes],
+        nextQuoteSeq: isEstimate ? prev.nextQuoteSeq : prev.nextQuoteSeq + 1,
+        nextEstimateSeq: isEstimate ? prev.nextEstimateSeq + 1 : prev.nextEstimateSeq,
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    setActiveTab('quotes');
+    setScreen({ type: 'quote-detail', quoteId: cloned.id });
+    notify(
+      'success',
+      `Duplicated as #${cloned.number}`,
+      'Copied client, items, discount & settings with today’s date.'
+    );
+  };
+
   const handleDeleteQuote = (quoteId: string) => {
     const target = data.quotes.find((q) => q.id === quoteId);
     if (!target) return;
@@ -413,6 +512,137 @@ export default function App() {
     });
     setScreen({ type: 'list' });
     notify('info', `${label} #${target.number} deleted`);
+  };
+
+  const handleStartNewInvoice = (initialClient: Client | null = null) => {
+    if (!ensureCanCreateDocument('create unlimited direct invoices')) {
+      return;
+    }
+    setActiveTab('invoices');
+    setScreen({ type: 'invoice-builder', invoice: null, initialClient });
+  };
+
+  const handleSaveDirectInvoice = (invoice: Invoice, isNew: boolean) => {
+    if (isNew && !ensureCanCreateDocument('create unlimited direct invoices')) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    let savedInvoice = invoice;
+
+    setData((prev) => {
+      // Auto-save / update client directory
+      let resolvedClientId = invoice.clientId;
+      let nextClients = [...prev.clients];
+      const existingClient = nextClients.find(
+        (c) =>
+          (resolvedClientId && c.id === resolvedClientId) ||
+          c.name.trim().toLowerCase() === invoice.clientName.trim().toLowerCase()
+      );
+
+      if (existingClient) {
+        resolvedClientId = existingClient.id;
+        nextClients = nextClients.map((c) =>
+          c.id === existingClient.id
+            ? {
+                ...c,
+                name: invoice.clientName,
+                email: invoice.clientEmail || c.email,
+                phone: invoice.clientPhone || c.phone,
+                address: invoice.serviceAddress || c.address,
+                updatedAt: now,
+              }
+            : c
+        );
+      } else {
+        resolvedClientId = generateId('client');
+        const newClient: Client = {
+          id: resolvedClientId,
+          name: invoice.clientName,
+          email: invoice.clientEmail,
+          phone: invoice.clientPhone,
+          address: invoice.serviceAddress,
+          createdAt: now,
+          updatedAt: now,
+          isSample: false,
+        };
+        nextClients = [newClient, ...prev.clients];
+      }
+
+      savedInvoice = { ...invoice, clientId: resolvedClientId };
+
+      const nextInvoices = isNew
+        ? [savedInvoice, ...prev.invoices]
+        : prev.invoices.map((i) => (i.id === savedInvoice.id ? savedInvoice : i));
+
+      const nextData: AppData = {
+        ...prev,
+        clients: nextClients,
+        invoices: nextInvoices,
+        nextInvoiceSeq: isNew ? prev.nextInvoiceSeq + 1 : prev.nextInvoiceSeq,
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    setActiveTab('invoices');
+    setScreen({ type: 'invoice-detail', invoiceId: savedInvoice.id });
+    notify(
+      'success',
+      isNew
+        ? `Invoice #${savedInvoice.number} created`
+        : `Invoice #${savedInvoice.number} updated`,
+      'Saved locally and client details synced to directory.'
+    );
+  };
+
+  const handleDuplicateInvoice = (invoice: Invoice) => {
+    if (!ensureCanCreateDocument('duplicate invoices without limits')) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const today = todayISO();
+    const nextNum = `INV-${data.nextInvoiceSeq}`;
+
+    const cloned: Invoice = {
+      ...invoice,
+      id: generateId('inv'),
+      number: nextNum,
+      sourceQuoteId: undefined,
+      sourceQuoteNumber: undefined,
+      sourceDocType: undefined,
+      issueDate: today,
+      dueDate: addDaysISO(today, 14),
+      status: 'Unpaid',
+      paidAt: undefined,
+      amountPaid: 0,
+      items: invoice.items.map((it) => ({ ...it, id: generateId('inv_item') })),
+      photos: Array.isArray(invoice.photos)
+        ? invoice.photos.map((p) => ({ ...p, id: generateId('photo') }))
+        : [],
+      isSample: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        invoices: [cloned, ...prev.invoices],
+        nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    setActiveTab('invoices');
+    setScreen({ type: 'invoice-detail', invoiceId: cloned.id });
+    notify(
+      'success',
+      `Duplicated as #${cloned.number}`,
+      'Ready to review, edit, or send to your client.'
+    );
   };
 
   const handleConvertQuoteToInvoice = (
@@ -446,7 +676,11 @@ export default function App() {
       taxLabel: quote.taxLabel,
       taxRate: quote.taxRate,
       currency: quote.currency,
+      discountType: quote.discountType,
+      discountValue: quote.discountValue,
+      amountPaid: 0,
       notes: data.business.defaultInvoiceNotes || quote.notes,
+      includePaymentOptions: true,
       isSample: false,
       createdAt: now,
       updatedAt: now,
@@ -564,12 +798,53 @@ export default function App() {
     notify('info', `Removed "${target.name}"`);
   };
 
-  // Business & Drive settings updates
+  // Business, Price List & Drive settings updates
   const handleUpdateBusiness = (patch: Partial<BusinessProfile>) => {
     setData((prev) => ({
       ...prev,
       business: { ...prev.business, ...patch },
     }));
+  };
+
+  const handleUpdateServiceCatalog = (catalog: ServicePreset[]) => {
+    setData((prev) => {
+      const nextData: AppData = { ...prev, serviceCatalog: catalog };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+  };
+
+  const handleAddToCatalog = (preset: ServicePreset) => {
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        serviceCatalog: [...prev.serviceCatalog, preset],
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+    notify(
+      'success',
+      'Saved to Price List',
+      `"${preset.label}" will now appear as a 1-tap quick-add button.`
+    );
+  };
+
+  const handleExportInvoicesCsv = async () => {
+    try {
+      const filename = await exportInvoicesCsv(data.invoices);
+      notify(
+        'success',
+        `Exported ${filename}`,
+        'Spreadsheet ready for Excel, Google Sheets, or your accountant.'
+      );
+    } catch (err) {
+      notify(
+        'error',
+        'CSV Export Failed',
+        err instanceof Error ? err.message : 'Unable to export CSV.'
+      );
+    }
   };
 
   const handleUpdateGoogleDrive = (patch: Partial<GoogleDriveSettings>) => {
@@ -742,6 +1017,7 @@ export default function App() {
       setData((prev) => ({
         ...prev,
         business: payload.business,
+        serviceCatalog: payload.serviceCatalog ?? prev.serviceCatalog,
         clients: payload.clients,
         quotes: payload.quotes,
         invoices: payload.invoices,
@@ -810,6 +1086,7 @@ export default function App() {
       setData((prev) => ({
         ...prev,
         business: payload.business,
+        serviceCatalog: payload.serviceCatalog ?? prev.serviceCatalog,
         clients: payload.clients,
         quotes: payload.quotes,
         invoices: payload.invoices,
@@ -914,15 +1191,57 @@ export default function App() {
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-24 md:pb-12">
         {screen.type === 'quote-builder' ? (
           <QuoteBuilder
+            mode="quote"
             existingQuote={screen.quote}
             initialDocType={screen.initialDocType}
             initialClient={screen.initialClient}
             clients={data.clients}
             business={data.business}
+            serviceCatalog={data.serviceCatalog}
             nextQuoteNumber={`QT-${data.nextQuoteSeq}`}
             nextEstimateNumber={`EST-${data.nextEstimateSeq}`}
             onSave={handleSaveQuote}
+            onAddToCatalog={handleAddToCatalog}
+            onManageCatalog={() => {
+              setActiveTab('settings');
+              setScreen({ type: 'list' });
+              window.setTimeout(() => {
+                document
+                  .getElementById('service-catalog-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 120);
+            }}
             onCancel={() => setScreen({ type: 'list' })}
+          />
+        ) : screen.type === 'invoice-builder' ? (
+          <QuoteBuilder
+            mode="invoice"
+            existingQuote={null}
+            existingInvoice={screen.invoice}
+            initialClient={screen.initialClient}
+            clients={data.clients}
+            business={data.business}
+            serviceCatalog={data.serviceCatalog}
+            nextQuoteNumber={`QT-${data.nextQuoteSeq}`}
+            nextEstimateNumber={`EST-${data.nextEstimateSeq}`}
+            nextInvoiceNumber={`INV-${data.nextInvoiceSeq}`}
+            onSave={handleSaveQuote}
+            onSaveInvoice={handleSaveDirectInvoice}
+            onAddToCatalog={handleAddToCatalog}
+            onManageCatalog={() => {
+              setActiveTab('settings');
+              setScreen({ type: 'list' });
+              window.setTimeout(() => {
+                document
+                  .getElementById('service-catalog-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 120);
+            }}
+            onCancel={() =>
+              screen.invoice
+                ? setScreen({ type: 'invoice-detail', invoiceId: screen.invoice.id })
+                : setScreen({ type: 'list' })
+            }
           />
         ) : screen.type === 'quote-detail' && activeQuote ? (
           <QuoteDetail
@@ -930,11 +1249,16 @@ export default function App() {
             nextInvoiceNumber={`INV-${data.nextInvoiceSeq}`}
             onBack={() => setScreen({ type: 'list' })}
             onEdit={(q) => setScreen({ type: 'quote-builder', quote: q })}
+            onDuplicate={handleDuplicateQuote}
             onDelete={handleDeleteQuote}
             onStatusChange={handleQuoteStatusChange}
+            onSaveSignature={handleSaveQuoteSignature}
             onDownloadPdf={handleDownloadQuotePdf}
             onOpenEmail={(q) =>
               setEmailModal({ open: true, kind: 'quote', doc: q })
+            }
+            onOpenShare={(q) =>
+              setShareModal({ open: true, kind: 'quote', doc: q })
             }
             onConvertToInvoice={handleConvertQuoteToInvoice}
             onViewLinkedInvoice={(invId) => {
@@ -947,12 +1271,17 @@ export default function App() {
             invoice={activeInvoice}
             business={data.business}
             onBack={() => setScreen({ type: 'list' })}
+            onEdit={(inv) => setScreen({ type: 'invoice-builder', invoice: inv })}
+            onDuplicate={handleDuplicateInvoice}
             onTogglePaid={handleToggleInvoicePaid}
             onUpdateInvoice={handleUpdateInvoice}
             onDelete={handleDeleteInvoice}
             onDownloadPdf={handleDownloadInvoicePdf}
             onOpenEmail={(inv) =>
               setEmailModal({ open: true, kind: 'invoice', doc: inv })
+            }
+            onOpenShare={(inv) =>
+              setShareModal({ open: true, kind: 'invoice', doc: inv })
             }
             onViewSourceQuote={(qId) => {
               setActiveTab('quotes');
@@ -987,6 +1316,8 @@ export default function App() {
           <InvoicesListView
             invoices={data.invoices}
             currency={data.business.currency}
+            onCreateInvoice={() => handleStartNewInvoice()}
+            onExportCsv={handleExportInvoicesCsv}
             onOpenInvoice={(inv) =>
               setScreen({ type: 'invoice-detail', invoiceId: inv.id })
             }
@@ -1011,6 +1342,7 @@ export default function App() {
             isPro={data.isPro}
             usedDocs={usedDocs}
             business={data.business}
+            serviceCatalog={data.serviceCatalog}
             googleDrive={data.googleDrive}
             cloudStatus={isOnline ? cloudStatus : 'offline'}
             cloudError={cloudError}
@@ -1018,6 +1350,7 @@ export default function App() {
             isOnline={isOnline}
             backupSizeKb={backupSizeKb}
             onUpdateBusiness={handleUpdateBusiness}
+            onUpdateServiceCatalog={handleUpdateServiceCatalog}
             onUpdateGoogleDrive={handleUpdateGoogleDrive}
             onConnectDrive={handleConnectDrive}
             onDisconnectDrive={handleDisconnectDrive}
@@ -1075,6 +1408,16 @@ export default function App() {
         onClose={() => setEmailModal({ open: false, kind: 'quote', doc: null })}
         onSent={handleEmailSent}
         onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
+      />
+
+      <ShareMessageModal
+        isOpen={shareModal.open}
+        kind={shareModal.kind}
+        doc={shareModal.doc}
+        business={data.business}
+        isPro={data.isPro}
+        onClose={() => setShareModal({ open: false, kind: 'quote', doc: null })}
+        onShared={(msg) => notify('success', 'Ready to Share', msg)}
       />
 
       <DisclaimerModal

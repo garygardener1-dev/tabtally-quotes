@@ -1,5 +1,9 @@
-import type { AppData, BackupPayload, Invoice, Quote } from '../types';
-import { createInitialAppData, DEFAULT_BUSINESS_PROFILE } from '../data/sampleData';
+import type { AppData, BackupPayload, Invoice, Quote, ServicePreset } from '../types';
+import {
+  createInitialAppData,
+  DEFAULT_BUSINESS_PROFILE,
+  GENERAL_SERVICE_PRESETS,
+} from '../data/sampleData';
 import { normalizeCurrencyCode } from '../utils/calculations';
 
 export const STORAGE_KEY = 'tabtally_quotes_app_v1';
@@ -22,6 +26,12 @@ function migrateQuote(raw: Partial<Quote>): Quote {
     taxLabel: raw.taxLabel ?? 'HST',
     taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
     currency: normalizeCurrencyCode(raw.currency),
+    discountType: raw.discountType === 'fixed' ? 'fixed' : 'percent',
+    discountValue: typeof raw.discountValue === 'number' && raw.discountValue > 0 ? raw.discountValue : 0,
+    customerSignature:
+      raw.customerSignature && typeof raw.customerSignature.dataUrl === 'string'
+        ? raw.customerSignature
+        : null,
     notes: raw.notes || '',
     convertedInvoiceId: raw.convertedInvoiceId,
     convertedInvoiceNumber: raw.convertedInvoiceNumber,
@@ -52,6 +62,9 @@ function migrateInvoice(raw: Partial<Invoice>): Invoice {
     taxLabel: raw.taxLabel ?? 'HST',
     taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
     currency: normalizeCurrencyCode(raw.currency),
+    discountType: raw.discountType === 'fixed' ? 'fixed' : 'percent',
+    discountValue: typeof raw.discountValue === 'number' && raw.discountValue > 0 ? raw.discountValue : 0,
+    amountPaid: typeof raw.amountPaid === 'number' && raw.amountPaid > 0 ? raw.amountPaid : 0,
     notes: raw.notes || '',
     paymentLinkOverride:
       typeof raw.paymentLinkOverride === 'string' ? raw.paymentLinkOverride : '',
@@ -60,6 +73,28 @@ function migrateInvoice(raw: Partial<Invoice>): Invoice {
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || new Date().toISOString(),
   };
+}
+
+function migrateServiceCatalog(raw: unknown): ServicePreset[] {
+  if (!Array.isArray(raw)) {
+    return GENERAL_SERVICE_PRESETS.map((p) => ({ ...p }));
+  }
+  return raw
+    .filter((p): p is Partial<ServicePreset> => Boolean(p && typeof p === 'object'))
+    .map((p, idx) => ({
+      id: typeof p.id === 'string' && p.id ? p.id : `preset_${idx + 1}`,
+      label: typeof p.label === 'string' && p.label.trim() ? p.label.trim() : 'Service Item',
+      description:
+        typeof p.description === 'string' && p.description.trim()
+          ? p.description.trim()
+          : typeof p.label === 'string'
+          ? p.label.trim()
+          : 'Service Item',
+      defaultQty: typeof p.defaultQty === 'number' && p.defaultQty > 0 ? p.defaultQty : 1,
+      defaultPrice: typeof p.defaultPrice === 'number' && p.defaultPrice >= 0 ? p.defaultPrice : 0,
+      unitLabel: typeof p.unitLabel === 'string' && p.unitLabel.trim() ? p.unitLabel.trim() : 'job',
+      taxable: p.taxable !== false,
+    }));
 }
 
 export function loadAppData(): AppData {
@@ -74,13 +109,14 @@ export function loadAppData(): AppData {
     const fallback = createInitialAppData();
 
     return {
-      version: 2,
+      version: 3,
       isPro: Boolean(parsed.isPro),
       business: {
         ...DEFAULT_BUSINESS_PROFILE,
         ...(parsed.business || {}),
         currency: normalizeCurrencyCode(parsed.business?.currency),
       },
+      serviceCatalog: migrateServiceCatalog(parsed.serviceCatalog),
       clients: Array.isArray(parsed.clients) ? parsed.clients : fallback.clients,
       quotes: Array.isArray(parsed.quotes)
         ? parsed.quotes.map((q) => migrateQuote(q))
@@ -123,9 +159,10 @@ export function saveAppData(data: AppData): void {
 export function buildBackupPayload(data: AppData): BackupPayload {
   return {
     app: 'tabtally-quotes',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     business: data.business,
+    serviceCatalog: data.serviceCatalog,
     clients: data.clients,
     quotes: data.quotes,
     invoices: data.invoices,
@@ -157,7 +194,7 @@ export function validateBackupPayload(input: unknown): BackupPayload {
 
   return {
     app: 'tabtally-quotes',
-    version: typeof obj.version === 'number' ? obj.version : 2,
+    version: typeof obj.version === 'number' ? obj.version : 3,
     exportedAt:
       typeof obj.exportedAt === 'string'
         ? obj.exportedAt
@@ -167,6 +204,7 @@ export function validateBackupPayload(input: unknown): BackupPayload {
       ...biz,
       currency: normalizeCurrencyCode(biz.currency),
     },
+    serviceCatalog: migrateServiceCatalog(obj.serviceCatalog),
     clients: Array.isArray(obj.clients) ? (obj.clients as AppData['clients']) : [],
     quotes: (obj.quotes as Partial<Quote>[]).map((q) => migrateQuote(q)),
     invoices: (obj.invoices as Partial<Invoice>[]).map((i) => migrateInvoice(i)),

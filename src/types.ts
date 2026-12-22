@@ -21,6 +21,13 @@ export interface CurrencyOption {
 export type QuoteDocType = 'Quote' | 'Estimate';
 export type QuoteStatus = 'Draft' | 'Sent' | 'Approved' | 'Converted';
 export type InvoiceStatus = 'Unpaid' | 'Paid' | 'Overdue';
+export type DiscountType = 'percent' | 'fixed';
+
+export interface CustomerSignature {
+  dataUrl: string;
+  signerName: string;
+  signedAt: string;
+}
 
 export interface PhotoAttachment {
   id: string;
@@ -93,6 +100,9 @@ export interface Quote {
   taxLabel: string;
   taxRate: number;
   currency: CurrencyCode;
+  discountType?: DiscountType;
+  discountValue?: number;
+  customerSignature?: CustomerSignature | null;
   notes: string;
   convertedInvoiceId?: string;
   convertedInvoiceNumber?: string;
@@ -121,6 +131,9 @@ export interface Invoice {
   taxLabel: string;
   taxRate: number;
   currency: CurrencyCode;
+  discountType?: DiscountType;
+  discountValue?: number;
+  amountPaid?: number;
   notes: string;
   paymentLinkOverride?: string;
   includePaymentOptions?: boolean;
@@ -150,6 +163,7 @@ export interface AppData {
   version: number;
   isPro: boolean;
   business: BusinessProfile;
+  serviceCatalog: ServicePreset[];
   clients: Client[];
   quotes: Quote[];
   invoices: Invoice[];
@@ -164,6 +178,7 @@ export interface BackupPayload {
   version: number;
   exportedAt: string;
   business: BusinessProfile;
+  serviceCatalog?: ServicePreset[];
   clients: Client[];
   quotes: Quote[];
   invoices: Invoice[];

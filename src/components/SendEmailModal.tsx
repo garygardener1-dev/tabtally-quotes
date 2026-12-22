@@ -73,7 +73,11 @@ export function SendEmailModal({
       ? resolveInvoicePayment(
           doc as Invoice,
           business,
-          calculateTotals(doc.items, doc.taxRate).total
+          calculateTotals(doc.items, doc.taxRate, {
+            discountType: doc.discountType,
+            discountValue: doc.discountValue,
+            amountPaid: (doc as Invoice).amountPaid,
+          }).balanceDue
         )
       : null;
   const docLabel = isQuote

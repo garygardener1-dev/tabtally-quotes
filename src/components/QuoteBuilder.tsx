@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
   Calendar,
   Camera,
+  Check,
   Globe,
   ImagePlus,
   Loader2,
   MapPin,
+  Percent,
   Plus,
   Save,
+  Settings,
   Sparkles,
   Trash2,
   UserCheck,
@@ -18,6 +22,9 @@ import type {
   BusinessProfile,
   Client,
   CurrencyCode,
+  DiscountType,
+  Invoice,
+  InvoiceStatus,
   LineItem,
   PhotoAttachment,
   Quote,
@@ -41,82 +48,123 @@ import { resizeJobPhotoFile } from '../utils/imageResize';
 const MAX_PHOTOS_PER_DOC = 8;
 
 interface QuoteBuilderProps {
+  mode?: 'quote' | 'invoice';
   existingQuote: Quote | null;
+  existingInvoice?: Invoice | null;
   initialDocType?: QuoteDocType;
   initialClient?: Client | null;
   clients: Client[];
   business: BusinessProfile;
+  serviceCatalog: ServicePreset[];
   nextQuoteNumber: string;
   nextEstimateNumber: string;
+  nextInvoiceNumber?: string;
   onSave: (quote: Quote, isNew: boolean) => void;
+  onSaveInvoice?: (invoice: Invoice, isNew: boolean) => void;
+  onAddToCatalog: (preset: ServicePreset) => void;
+  onManageCatalog: () => void;
   onCancel: () => void;
 }
 
 export function QuoteBuilder({
+  mode = 'quote',
   existingQuote,
+  existingInvoice = null,
   initialDocType = 'Quote',
   initialClient,
   clients,
   business,
+  serviceCatalog,
   nextQuoteNumber,
   nextEstimateNumber,
+  nextInvoiceNumber = 'INV-1001',
   onSave,
+  onSaveInvoice,
+  onAddToCatalog,
+  onManageCatalog,
   onCancel,
 }: QuoteBuilderProps) {
-  const isNew = !existingQuote;
+  const isInvoiceMode = mode === 'invoice';
+  const existingDoc = isInvoiceMode ? existingInvoice : existingQuote;
+  const isNew = !existingDoc;
   const today = todayISO();
+
+  const effectiveCatalog =
+    serviceCatalog.length > 0 ? serviceCatalog : GENERAL_SERVICE_PRESETS;
 
   const [docType, setDocType] = useState<QuoteDocType>(
     existingQuote?.docType || initialDocType
   );
   const [number, setNumber] = useState(
-    existingQuote?.number ||
-      (initialDocType === 'Estimate' ? nextEstimateNumber : nextQuoteNumber)
+    existingDoc?.number ||
+      (isInvoiceMode
+        ? nextInvoiceNumber
+        : initialDocType === 'Estimate'
+        ? nextEstimateNumber
+        : nextQuoteNumber)
   );
   const [selectedClientId, setSelectedClientId] = useState(
-    existingQuote?.clientId || initialClient?.id || ''
+    existingDoc?.clientId || initialClient?.id || ''
   );
   const [clientName, setClientName] = useState(
-    existingQuote?.clientName || initialClient?.name || ''
+    existingDoc?.clientName || initialClient?.name || ''
   );
   const [clientEmail, setClientEmail] = useState(
-    existingQuote?.clientEmail || initialClient?.email || ''
+    existingDoc?.clientEmail || initialClient?.email || ''
   );
   const [clientPhone, setClientPhone] = useState(
-    existingQuote?.clientPhone || initialClient?.phone || ''
+    existingDoc?.clientPhone || initialClient?.phone || ''
   );
   const [serviceAddress, setServiceAddress] = useState(
-    existingQuote?.serviceAddress || initialClient?.address || ''
+    existingDoc?.serviceAddress || initialClient?.address || ''
   );
-  const [issueDate, setIssueDate] = useState(existingQuote?.issueDate || today);
+  const [issueDate, setIssueDate] = useState(existingDoc?.issueDate || today);
   const [validUntil, setValidUntil] = useState(
-    existingQuote?.validUntil || addDaysISO(today, 14)
+    isInvoiceMode
+      ? existingInvoice?.dueDate || addDaysISO(today, 14)
+      : existingQuote?.validUntil || addDaysISO(today, 14)
   );
   const [status, setStatus] = useState<QuoteStatus>(existingQuote?.status || 'Draft');
-  const [currency, setCurrency] = useState<CurrencyCode>(
-    existingQuote?.currency || business.currency
+  const [invoiceStatus, setInvoiceStatus] = useState<InvoiceStatus>(
+    existingInvoice?.status || 'Unpaid'
   );
-  const [taxLabel, setTaxLabel] = useState(existingQuote?.taxLabel ?? business.taxLabel);
-  const [taxRate, setTaxRate] = useState<number>(existingQuote?.taxRate ?? business.taxRate);
-  const [notes, setNotes] = useState(existingQuote?.notes ?? business.defaultQuoteNotes);
+  const [currency, setCurrency] = useState<CurrencyCode>(
+    existingDoc?.currency || business.currency
+  );
+  const [taxLabel, setTaxLabel] = useState(existingDoc?.taxLabel ?? business.taxLabel);
+  const [taxRate, setTaxRate] = useState<number>(existingDoc?.taxRate ?? business.taxRate);
+  const [discountType, setDiscountType] = useState<DiscountType>(
+    existingDoc?.discountType === 'fixed' ? 'fixed' : 'percent'
+  );
+  const [discountValue, setDiscountValue] = useState<number>(
+    existingDoc?.discountValue ?? 0
+  );
+  const [amountPaid, setAmountPaid] = useState<number>(
+    existingInvoice?.amountPaid ?? 0
+  );
+  const [notes, setNotes] = useState(
+    existingDoc?.notes ??
+      (isInvoiceMode ? business.defaultInvoiceNotes : business.defaultQuoteNotes)
+  );
 
   const [items, setItems] = useState<LineItem[]>(
-    existingQuote?.items.length
-      ? existingQuote.items
+    existingDoc?.items.length
+      ? existingDoc.items
       : [
           {
             id: generateId('item'),
-            description: GENERAL_SERVICE_PRESETS[0].description,
-            quantity: GENERAL_SERVICE_PRESETS[0].defaultQty,
-            unitPrice: GENERAL_SERVICE_PRESETS[0].defaultPrice,
-            taxable: true,
+            description: effectiveCatalog[0].description,
+            quantity: effectiveCatalog[0].defaultQty,
+            unitPrice: effectiveCatalog[0].defaultPrice,
+            taxable: effectiveCatalog[0].taxable,
           },
         ]
   );
 
   const [photos, setPhotos] = useState<PhotoAttachment[]>(
-    existingQuote?.photos || []
+    Array.isArray(existingDoc?.photos) ? existingDoc.photos : []
   );
+  const [savedItemIds, setSavedItemIds] = useState<Set<string>>(() => new Set());
   const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [error, setError] = useState('');
@@ -124,13 +172,35 @@ export function QuoteBuilder({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
-  const totals = calculateTotals(items, taxRate);
+  const displayLabel = isInvoiceMode ? 'Invoice' : docType;
+
+  const totals = calculateTotals(items, taxRate, {
+    discountType,
+    discountValue,
+    amountPaid: isInvoiceMode ? amountPaid : 0,
+  });
   const currencyOpt = getCurrencyOption(currency);
+
+  const handleSaveItemToCatalog = (item: LineItem) => {
+    const desc = item.description.trim();
+    if (!desc) return;
+    const shortLabel = desc.length > 26 ? `${desc.slice(0, 24).trim()}…` : desc;
+    onAddToCatalog({
+      id: generateId('svc'),
+      label: shortLabel,
+      description: desc,
+      defaultQty: Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1,
+      defaultPrice: Number.isFinite(item.unitPrice) && item.unitPrice >= 0 ? item.unitPrice : 0,
+      unitLabel: 'job',
+      taxable: item.taxable,
+    });
+    setSavedItemIds((prev) => new Set(prev).add(item.id));
+  };
 
   const handleDocTypeSwitch = (nextType: QuoteDocType) => {
     setDocType(nextType);
     // Keep auto-assigned prefix synchronized for new documents
-    if (isNew) {
+    if (isNew && !isInvoiceMode) {
       if (nextType === 'Estimate' && number === nextQuoteNumber) {
         setNumber(nextEstimateNumber);
       } else if (nextType === 'Quote' && number === nextEstimateNumber) {
@@ -292,7 +362,7 @@ export function QuoteBuilder({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!clientName.trim()) {
-      setError(`Please enter a client name before saving this ${docType.toLowerCase()}.`);
+      setError(`Please enter a client name before saving this ${displayLabel.toLowerCase()}.`);
       return;
     }
     const validItems = items.filter((item) => item.description.trim().length > 0);
@@ -303,6 +373,56 @@ export function QuoteBuilder({
 
     setError('');
     const now = new Date().toISOString();
+    const cleanedItems = validItems.map((it) => ({
+      ...it,
+      description: it.description.trim(),
+      quantity: Number.isFinite(it.quantity) ? Math.max(0, it.quantity) : 0,
+      unitPrice: Number.isFinite(it.unitPrice) ? Math.max(0, it.unitPrice) : 0,
+    }));
+    const cleanedPhotos = photos.map((p) => ({ ...p, caption: p.caption.trim() }));
+    const cleanedDiscountVal =
+      Number.isFinite(discountValue) && discountValue > 0 ? discountValue : 0;
+
+    if (isInvoiceMode && onSaveInvoice) {
+      const cleanedPaid =
+        Number.isFinite(amountPaid) && amountPaid > 0 ? amountPaid : 0;
+      const invoice: Invoice = {
+        id: existingInvoice?.id || generateId('inv'),
+        number: number.trim() || nextInvoiceNumber,
+        sourceQuoteId: existingInvoice?.sourceQuoteId,
+        sourceQuoteNumber: existingInvoice?.sourceQuoteNumber,
+        sourceDocType: existingInvoice?.sourceDocType,
+        clientId: selectedClientId || undefined,
+        clientName: clientName.trim(),
+        clientEmail: clientEmail.trim(),
+        clientPhone: clientPhone.trim(),
+        serviceAddress: serviceAddress.trim(),
+        issueDate,
+        dueDate: validUntil,
+        status: invoiceStatus,
+        paidAt:
+          invoiceStatus === 'Paid'
+            ? existingInvoice?.paidAt || now
+            : undefined,
+        items: cleanedItems,
+        photos: cleanedPhotos,
+        taxLabel: taxLabel.trim() || 'Tax',
+        taxRate: Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0,
+        currency,
+        discountType,
+        discountValue: cleanedDiscountVal,
+        amountPaid: cleanedPaid,
+        notes: notes.trim(),
+        paymentLinkOverride: existingInvoice?.paymentLinkOverride || '',
+        includePaymentOptions: existingInvoice?.includePaymentOptions !== false,
+        isSample: existingInvoice?.isSample ? true : false,
+        createdAt: existingInvoice?.createdAt || now,
+        updatedAt: now,
+      };
+      onSaveInvoice(invoice, isNew);
+      return;
+    }
+
     const fallbackNum = docType === 'Estimate' ? nextEstimateNumber : nextQuoteNumber;
     const quote: Quote = {
       id: existingQuote?.id || generateId('quote'),
@@ -316,16 +436,14 @@ export function QuoteBuilder({
       issueDate,
       validUntil,
       status,
-      items: validItems.map((it) => ({
-        ...it,
-        description: it.description.trim(),
-        quantity: Number.isFinite(it.quantity) ? Math.max(0, it.quantity) : 0,
-        unitPrice: Number.isFinite(it.unitPrice) ? Math.max(0, it.unitPrice) : 0,
-      })),
-      photos: photos.map((p) => ({ ...p, caption: p.caption.trim() })),
+      items: cleanedItems,
+      photos: cleanedPhotos,
       taxLabel: taxLabel.trim() || 'Tax',
       taxRate: Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0,
       currency,
+      discountType,
+      discountValue: cleanedDiscountVal,
+      customerSignature: existingQuote?.customerSignature || null,
       notes: notes.trim(),
       convertedInvoiceId: existingQuote?.convertedInvoiceId,
       convertedInvoiceNumber: existingQuote?.convertedInvoiceNumber,
@@ -346,7 +464,7 @@ export function QuoteBuilder({
             type="button"
             onClick={onCancel}
             className="btn-secondary px-3 py-2"
-            aria-label="Back to quotes and estimates"
+            aria-label="Go back"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="hidden sm:inline">Back</span>
@@ -354,8 +472,8 @@ export function QuoteBuilder({
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
               {isNew
-                ? `New ${docType}`
-                : `Edit ${docType} #${existingQuote.number}`}
+                ? `New ${displayLabel}`
+                : `Edit ${displayLabel} #${existingDoc?.number}`}
             </h1>
             <p className="text-xs text-slate-500">
               Client details auto-save to your reusable directory
@@ -369,28 +487,30 @@ export function QuoteBuilder({
           className="btn-primary px-5 py-2.5 shadow-sm"
         >
           <Save className="h-4 w-4" />
-          Save {docType}
+          Save {displayLabel}
         </button>
       </div>
 
-      {/* Document Type Switcher: Quote vs Estimate */}
-      <div className="inline-flex rounded-xl bg-slate-200/80 p-1">
-        {(['Quote', 'Estimate'] as QuoteDocType[]).map((type) => (
-          <button
-            key={type}
-            type="button"
-            id={`doc-type-${type.toLowerCase()}-btn`}
-            onClick={() => handleDocTypeSwitch(type)}
-            className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-bold transition-all ${
-              docType === type
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {type}
-          </button>
-        ))}
-      </div>
+      {/* Document Type Switcher: Quote vs Estimate (hidden in Invoice mode) */}
+      {!isInvoiceMode && (
+        <div className="inline-flex rounded-xl bg-slate-200/80 p-1">
+          {(['Quote', 'Estimate'] as QuoteDocType[]).map((type) => (
+            <button
+              key={type}
+              type="button"
+              id={`doc-type-${type.toLowerCase()}-btn`}
+              onClick={() => handleDocTypeSwitch(type)}
+              className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-bold transition-all ${
+                docType === type
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {type}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
@@ -489,20 +609,27 @@ export function QuoteBuilder({
             </div>
           </section>
 
-          {/* Quick-Add Common Service Presets */}
+          {/* Quick-Add Saved Services & Price List */}
           <section className="card-surface p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-blue-600" />
                 <h2 className="text-base font-bold text-slate-900">
-                  Quick-Add Line Items
+                  Saved Services &amp; Price List
                 </h2>
               </div>
-              <span className="text-xs font-medium text-slate-500">Tap to add</span>
+              <button
+                type="button"
+                onClick={onManageCatalog}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Manage Price List
+              </button>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {GENERAL_SERVICE_PRESETS.map((preset) => (
+              {effectiveCatalog.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
@@ -543,6 +670,7 @@ export function QuoteBuilder({
                   (Number.isFinite(item.quantity) ? item.quantity : 0) *
                     (Number.isFinite(item.unitPrice) ? item.unitPrice : 0)
                 );
+                const alreadySaved = savedItemIds.has(item.id);
 
                 return (
                   <div
@@ -564,15 +692,34 @@ export function QuoteBuilder({
                           className="input-field mt-1"
                         />
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item.id)}
-                        disabled={items.length === 1}
-                        aria-label={`Remove item ${idx + 1}`}
-                        className="mt-6 rounded-xl p-2.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 transition-colors"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="mt-6 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveItemToCatalog(item)}
+                          disabled={!item.description.trim() || alreadySaved}
+                          title={
+                            alreadySaved
+                              ? 'Saved to Price List'
+                              : 'Save item to your reusable Price List'
+                          }
+                          className="rounded-xl p-2.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-40 transition-colors"
+                        >
+                          {alreadySaved ? (
+                            <Check className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <BookmarkPlus className="h-4 w-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.id)}
+                          disabled={items.length === 1}
+                          aria-label={`Remove item ${idx + 1}`}
+                          className="rounded-xl p-2.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 transition-colors"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-12 gap-3 items-end">
@@ -787,20 +934,20 @@ export function QuoteBuilder({
           </section>
         </div>
 
-        {/* Right Sidebar: Meta + Currency + Live Totals */}
+        {/* Right Sidebar: Meta + Currency + Discount + Live Totals */}
         <div className="space-y-6 lg:sticky lg:top-24">
           <section className="card-surface p-5 space-y-4">
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-blue-600" />
               <h2 className="text-sm font-bold text-slate-900">
-                {docType} Details, Currency &amp; Tax
+                {displayLabel} Details, Currency &amp; Tax
               </h2>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="quote-number-input" className="label-text">
-                  {docType} #
+                  {displayLabel} #
                 </label>
                 <input
                   id="quote-number-input"
@@ -815,17 +962,31 @@ export function QuoteBuilder({
                 <label htmlFor="quote-status-select" className="label-text">
                   Status
                 </label>
-                <select
-                  id="quote-status-select"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as QuoteStatus)}
-                  className="input-field"
-                >
-                  <option value="Draft">Draft</option>
-                  <option value="Sent">Sent</option>
-                  <option value="Approved">Approved</option>
-                  <option value="Converted">Converted</option>
-                </select>
+                {isInvoiceMode ? (
+                  <select
+                    id="quote-status-select"
+                    value={invoiceStatus}
+                    onChange={(e) =>
+                      setInvoiceStatus(e.target.value as InvoiceStatus)
+                    }
+                    className="input-field"
+                  >
+                    <option value="Unpaid">Unpaid</option>
+                    <option value="Paid">Paid</option>
+                  </select>
+                ) : (
+                  <select
+                    id="quote-status-select"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as QuoteStatus)}
+                    className="input-field"
+                  >
+                    <option value="Draft">Draft</option>
+                    <option value="Sent">Sent</option>
+                    <option value="Approved">Approved</option>
+                    <option value="Converted">Converted</option>
+                  </select>
+                )}
               </div>
 
               <div className="col-span-2">
@@ -865,7 +1026,7 @@ export function QuoteBuilder({
 
               <div>
                 <label htmlFor="quote-valid-until" className="label-text">
-                  Valid Until
+                  {isInvoiceMode ? 'Due Date' : 'Valid Until'}
                 </label>
                 <input
                   id="quote-valid-until"
@@ -905,13 +1066,84 @@ export function QuoteBuilder({
                   className="input-field font-mono"
                 />
               </div>
+
+              {/* Optional Discount */}
+              <div className="col-span-2 pt-2 border-t border-slate-100">
+                <label
+                  htmlFor="doc-discount-input"
+                  className="label-text flex items-center gap-1"
+                >
+                  <Percent className="h-3 w-3 text-blue-600" />
+                  Discount (Optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType('percent')}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                        discountType === 'percent'
+                          ? 'bg-white text-blue-700 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      %
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType('fixed')}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                        discountType === 'fixed'
+                          ? 'bg-white text-blue-700 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {currencyOpt.symbol.trim()}
+                    </button>
+                  </div>
+                  <input
+                    id="doc-discount-input"
+                    type="number"
+                    min="0"
+                    max={discountType === 'percent' ? 100 : undefined}
+                    step="0.01"
+                    value={discountValue || ''}
+                    onChange={(e) =>
+                      setDiscountValue(Math.max(0, parseFloat(e.target.value) || 0))
+                    }
+                    placeholder="0"
+                    className="input-field font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Optional Deposit / Partial Payment (Invoice Mode) */}
+              {isInvoiceMode && (
+                <div className="col-span-2 pt-2 border-t border-slate-100">
+                  <label htmlFor="invoice-deposit-input" className="label-text">
+                    Deposit / Amount Already Paid ({currencyOpt.code})
+                  </label>
+                  <input
+                    id="invoice-deposit-input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={amountPaid || ''}
+                    onChange={(e) =>
+                      setAmountPaid(Math.max(0, parseFloat(e.target.value) || 0))
+                    }
+                    placeholder="0.00"
+                    className="input-field font-mono"
+                  />
+                </div>
+              )}
             </div>
           </section>
 
           {/* Real-Time Totals Summary */}
           <section className="card-surface p-5 bg-gradient-to-b from-white to-slate-50/90 space-y-3">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Live {docType} Summary ({currencyOpt.code})
+              Live {displayLabel} Summary ({currencyOpt.code})
             </h2>
 
             <div className="space-y-2 text-sm">
@@ -922,6 +1154,18 @@ export function QuoteBuilder({
                 </span>
               </div>
 
+              {totals.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>
+                    Discount
+                    {discountType === 'percent' ? ` (${discountValue}%)` : ''}
+                  </span>
+                  <span className="font-mono font-semibold">
+                    &minus;{formatMoney(totals.discountAmount, currency)}
+                  </span>
+                </div>
+              )}
+
               <div className="flex justify-between text-slate-600">
                 <span>
                   {taxLabel || 'Tax'} ({taxRate}%)
@@ -931,15 +1175,40 @@ export function QuoteBuilder({
                 </span>
               </div>
 
+              {isInvoiceMode && totals.amountPaid > 0 && (
+                <>
+                  <div className="flex justify-between text-slate-700 font-semibold border-t border-slate-200 pt-2">
+                    <span>Invoice Total</span>
+                    <span className="font-mono">
+                      {formatMoney(totals.total, currency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Deposit / Paid</span>
+                    <span className="font-mono font-semibold">
+                      &minus;{formatMoney(totals.amountPaid, currency)}
+                    </span>
+                  </div>
+                </>
+              )}
+
               <div className="flex items-center justify-between border-t-2 border-blue-600/20 pt-3">
                 <span className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
-                  Grand Total
+                  {isInvoiceMode && totals.amountPaid > 0
+                    ? 'Balance Due'
+                    : 'Grand Total'}
                 </span>
                 <span
                   id="quote-builder-grand-total"
                   className="font-mono text-2xl font-extrabold text-blue-700"
                 >
-                  {formatMoney(totals.total, currency, true)}
+                  {formatMoney(
+                    isInvoiceMode && totals.amountPaid > 0
+                      ? totals.balanceDue
+                      : totals.total,
+                    currency,
+                    true
+                  )}
                 </span>
               </div>
             </div>
@@ -951,7 +1220,7 @@ export function QuoteBuilder({
                 className="w-full btn-primary py-3.5 text-base"
               >
                 <Save className="h-5 w-5" />
-                {isNew ? `Save ${docType}` : `Update ${docType}`}
+                {isNew ? `Save ${displayLabel}` : `Update ${displayLabel}`}
               </button>
               <button
                 type="button"

@@ -4,10 +4,12 @@ import {
   ChevronRight,
   Clock,
   Download,
+  FileDown,
   FileSpreadsheet,
   Loader2,
   Mail,
   MapPin,
+  Plus,
   Search,
 } from 'lucide-react';
 import type { CurrencyCode, Invoice, InvoiceStatus } from '../types';
@@ -22,6 +24,8 @@ import { InvoiceStatusBadge, SampleBadge } from './StatusBadge';
 interface InvoicesListViewProps {
   invoices: Invoice[];
   currency: CurrencyCode;
+  onCreateInvoice: () => void;
+  onExportCsv: () => Promise<void>;
   onOpenInvoice: (invoice: Invoice) => void;
   onTogglePaid: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
@@ -32,6 +36,8 @@ interface InvoicesListViewProps {
 export function InvoicesListView({
   invoices,
   currency,
+  onCreateInvoice,
+  onExportCsv,
   onOpenInvoice,
   onTogglePaid,
   onDownloadPdf,
@@ -41,23 +47,49 @@ export function InvoicesListView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>('All');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
 
   const stats = useMemo(() => {
     let unpaidBalance = 0;
     let paidRevenue = 0;
+    let paidThisMonth = 0;
+    let taxCollected = 0;
     let overdueCount = 0;
+    const now = new Date();
+    const currentMonthPrefix = `${now.getFullYear()}-${String(
+      now.getMonth() + 1
+    ).padStart(2, '0')}`;
 
     for (const inv of invoices) {
-      const total = calculateTotals(inv.items, inv.taxRate).total;
       const status = getEffectiveInvoiceStatus(inv);
+      const totals = calculateTotals(inv.items, inv.taxRate, {
+        discountType: inv.discountType,
+        discountValue: inv.discountValue,
+        amountPaid: status === 'Paid' ? undefined : inv.amountPaid,
+      });
+
       if (status === 'Paid') {
-        paidRevenue += total;
+        paidRevenue += totals.total;
+        taxCollected += totals.taxAmount;
+        const paidDateStr = (inv.paidAt || inv.issueDate || '').slice(0, 7);
+        if (paidDateStr === currentMonthPrefix) {
+          paidThisMonth += totals.total;
+        }
       } else {
-        unpaidBalance += total;
+        unpaidBalance += totals.balanceDue;
+        if (totals.amountPaid > 0) {
+          paidRevenue += totals.amountPaid;
+        }
         if (status === 'Overdue') overdueCount += 1;
       }
     }
-    return { unpaidBalance, paidRevenue, overdueCount };
+    return {
+      unpaidBalance,
+      paidRevenue,
+      paidThisMonth,
+      taxCollected,
+      overdueCount,
+    };
   }, [invoices]);
 
   const filtered = useMemo(() => {
@@ -84,6 +116,15 @@ export function InvoicesListView({
     }
   };
 
+  const handleExportCsvClick = async () => {
+    setIsExportingCsv(true);
+    try {
+      await onExportCsv();
+    } finally {
+      setIsExportingCsv(false);
+    }
+  };
+
   const filters: ('All' | InvoiceStatus)[] = ['All', 'Unpaid', 'Paid', 'Overdue'];
 
   return (
@@ -95,37 +136,77 @@ export function InvoicesListView({
             Invoices
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Track balances, email clients, download branded PDFs, and mark invoices paid with 1 tap
+            Create invoices directly, track deposits &amp; tax collected, and export CSV for tax time
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onGoToQuotes}
-          className="btn-secondary px-4 py-2.5 text-sm"
-        >
-          Convert from Quotes &amp; Estimates &rarr;
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="export-invoices-csv-btn"
+            onClick={handleExportCsvClick}
+            disabled={isExportingCsv || invoices.length === 0}
+            className="btn-secondary px-3.5 py-2.5 text-xs sm:text-sm"
+            title="Export all invoices to CSV spreadsheet for accounting / taxes"
+          >
+            {isExportingCsv ? (
+              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+            ) : (
+              <FileDown className="h-4 w-4 text-blue-600" />
+            )}
+            Export CSV
+          </button>
+
+          <button
+            type="button"
+            id="new-direct-invoice-btn"
+            onClick={onCreateInvoice}
+            className="btn-primary px-5 py-2.5 text-sm shadow-sm"
+          >
+            <Plus className="h-4 w-4" />
+            New Invoice
+          </button>
+        </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-3 gap-3 sm:gap-4">
+      {/* Money & Tax Summary Dashboard */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="card-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Unpaid Balance
+            Paid This Month
+          </p>
+          <p className="mt-1 font-mono text-lg sm:text-2xl font-extrabold text-emerald-700">
+            {formatMoney(stats.paidThisMonth, currency)}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5 font-mono">
+            All-time: {formatMoney(stats.paidRevenue, currency)}
+          </p>
+        </div>
+
+        <div className="card-surface p-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Balance Due
           </p>
           <p className="mt-1 font-mono text-lg sm:text-2xl font-extrabold text-amber-700">
             {formatMoney(stats.unpaidBalance, currency)}
           </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            Unpaid after deposits
+          </p>
         </div>
+
         <div className="card-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Paid Revenue
+            Tax Collected
           </p>
-          <p className="mt-1 font-mono text-lg sm:text-2xl font-extrabold text-emerald-700">
-            {formatMoney(stats.paidRevenue, currency)}
+          <p className="mt-1 font-mono text-lg sm:text-2xl font-extrabold text-blue-700">
+            {formatMoney(stats.taxCollected, currency)}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            From paid invoices
           </p>
         </div>
+
         <div className="card-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Overdue
@@ -136,6 +217,9 @@ export function InvoicesListView({
             }`}
           >
             {stats.overdueCount}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            {stats.overdueCount === 0 ? 'All caught up' : 'Past due date'}
           </p>
         </div>
       </div>
@@ -179,18 +263,28 @@ export function InvoicesListView({
           </div>
           <p className="text-base font-bold text-slate-900">No invoices found</p>
           <p className="text-sm text-slate-500">
-            Open any quote or estimate and click &ldquo;Convert Selected to Invoice&rdquo; to create one instantly.
+            Create an invoice directly or convert approved items from any quote or estimate.
           </p>
-          <button type="button" onClick={onGoToQuotes} className="btn-primary mt-2">
-            Go to Quotes &amp; Estimates
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button type="button" onClick={onCreateInvoice} className="btn-primary">
+              <Plus className="h-4 w-4" />
+              New Invoice
+            </button>
+            <button type="button" onClick={onGoToQuotes} className="btn-secondary">
+              Go to Quotes &amp; Estimates
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((invoice) => {
-            const totals = calculateTotals(invoice.items, invoice.taxRate);
             const effectiveStatus = getEffectiveInvoiceStatus(invoice);
             const isPaid = effectiveStatus === 'Paid';
+            const totals = calculateTotals(invoice.items, invoice.taxRate, {
+              discountType: invoice.discountType,
+              discountValue: invoice.discountValue,
+              amountPaid: isPaid ? undefined : invoice.amountPaid,
+            });
 
             return (
               <div
@@ -213,14 +307,24 @@ export function InvoicesListView({
                         #{invoice.number}
                       </span>
                       <InvoiceStatusBadge status={effectiveStatus} />
+                      {!isPaid && totals.amountPaid > 0 && (
+                        <span className="rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                          Deposit Paid
+                        </span>
+                      )}
                       {invoice.isSample && <SampleBadge />}
                     </div>
                     <div className="text-right shrink-0">
                       <span className="font-mono text-lg font-extrabold text-slate-900">
-                        {formatMoney(totals.total, invoice.currency)}
+                        {formatMoney(
+                          isPaid ? totals.total : totals.balanceDue,
+                          invoice.currency
+                        )}
                       </span>
                       <span className="block font-mono text-[10px] font-bold text-slate-400">
-                        {invoice.currency}
+                        {!isPaid && totals.amountPaid > 0
+                          ? `DUE OF ${formatMoney(totals.total, invoice.currency)}`
+                          : invoice.currency}
                       </span>
                     </div>
                   </div>
