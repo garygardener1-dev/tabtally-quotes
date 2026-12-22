@@ -3,6 +3,8 @@ import { validateBackupPayload } from './storage';
 
 export const BACKUP_FILENAME = 'tabtally-quotes-backup.json';
 export const DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  '552122589767-7a14itns7khlciamrklff3o74n4g73l0.apps.googleusercontent.com';
 
 declare global {
   interface Window {
@@ -45,7 +47,8 @@ export function getEffectiveGoogleClientId(customClientId?: string): string {
   const custom = (customClientId || '').trim();
   if (custom) return custom;
   const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
-  return envId;
+  if (envId) return envId;
+  return DEFAULT_GOOGLE_CLIENT_ID;
 }
 
 export function isGisLoaded(): boolean {

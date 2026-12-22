@@ -982,31 +982,37 @@ export function SettingsView({
               </div>
             )}
 
-            {/* Configurable Google Client ID */}
-            <div className="space-y-1.5">
-              <label htmlFor="google-client-id-input" className="label-text">
-                Google OAuth Client ID{' '}
-                {envClientId ? '(Overrides built-in Client ID)' : '(Optional for instant testing)'}
-              </label>
-              <input
-                id="google-client-id-input"
-                type="text"
-                value={googleDrive.customClientId}
-                onChange={(e) =>
-                  onUpdateGoogleDrive({ customClientId: e.target.value })
-                }
-                placeholder={
-                  envClientId
-                    ? `Built-in Client ID active (${envClientId.slice(0, 14)}…)`
-                    : 'Paste Web Client ID (e.g. 123456-abc.apps.googleusercontent.com)'
-                }
-                className="input-field font-mono text-xs"
-              />
+            {/* Privacy Note + Collapsible Advanced Client ID Override */}
+            <div className="space-y-2">
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Uses scope <code className="font-mono text-slate-700">drive.appdata</code>{' '}
-                to sync <code className="font-mono text-slate-700">tabtally-quotes-backup.json</code>{' '}
-                privately — TabTally cannot see any of your other Google Drive files.
+                Uses private app-only storage (<code className="font-mono text-slate-700">drive.appdata</code>) to sync{' '}
+                <code className="font-mono text-slate-700">tabtally-quotes-backup.json</code> — TabTally cannot see any of your other Google Drive files.
               </p>
+
+              <details className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-semibold text-slate-600 select-none">
+                  Advanced: Custom Google OAuth Client ID (Optional)
+                </summary>
+                <div className="mt-2.5 space-y-1.5">
+                  <label htmlFor="google-client-id-input" className="label-text text-[11px]">
+                    Override Built-In Client ID
+                  </label>
+                  <input
+                    id="google-client-id-input"
+                    type="text"
+                    value={googleDrive.customClientId}
+                    onChange={(e) =>
+                      onUpdateGoogleDrive({ customClientId: e.target.value })
+                    }
+                    placeholder={
+                      envClientId
+                        ? `Env Client ID active (${envClientId.slice(0, 14)}…)`
+                        : `Built-in TabTally Client ID active (${effectiveClientId.slice(0, 14)}…)`
+                    }
+                    className="input-field font-mono text-xs bg-white"
+                  />
+                </div>
+              </details>
             </div>
 
             {/* Auto-Sync Toggle */}
