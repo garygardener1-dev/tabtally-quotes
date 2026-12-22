@@ -37,46 +37,33 @@ export interface GeneratedPdfArtifact {
   docTitle: string;
 }
 
-function buildPhotosHtml(photos: PhotoAttachment[]): string {
-  if (!photos.length) return '';
-  const cells = photos
-    .map(
-      (p) => `
-      <div style="width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; margin-bottom: 12px;">
-        <div style="width: 100%; height: 175px; background: #ffffff; border-radius: 7px; overflow: hidden; display: flex; align-items: center; justify-content: center;">
-          <img src="${p.base64}" alt="${escapeHtml(p.caption || 'Site photo')}" style="max-width: 100%; max-height: 175px; width: auto; height: auto; display: block;" />
-        </div>
-        ${
-          p.caption
-            ? `<div style="margin-top: 6px; font-size: 11.5px; color: #334155; font-weight: 600; line-height: 1.35;">${escapeHtml(
-                p.caption
-              )}</div>`
-            : ''
-        }
-      </div>
-    `
-    )
-    .join('');
+const PDF_WIDTH_PX = 794;
+// Exact US Letter aspect ratio (794 * 792 / 612 ≈ 1027.5px) so each appendix page fits 1:1 with zero slicing
+const PDF_LETTER_HEIGHT_PX = 1028;
+const PHOTOS_PER_PAGE = 4;
 
+function buildWatermarkHtml(isPro: boolean): string {
+  if (isPro) return '';
   return `
-    <div style="margin-top: 24px;">
-      <div style="font-size: 11px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 10px;">
-        Job Site &amp; Reference Photos (${photos.length})
-      </div>
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between;">
-        ${cells}
-      </div>
+    <div style="margin-top: 24px; padding-top: 12px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 11px; color: #94a3b8; letter-spacing: 0.01em;">
+      Created with TabTally &bull; tabtallystudio.com
     </div>
   `;
 }
 
-function buildLetterheadHtml({
+function buildMainLetterheadHtml({
   kind,
   doc,
   business,
   isPro,
-  includePhotos = true,
-}: PdfDocOptions): string {
+  photoCount,
+}: {
+  kind: 'quote' | 'invoice';
+  doc: Quote | Invoice;
+  business: BusinessProfile;
+  isPro: boolean;
+  photoCount: number;
+}): string {
   const isQuote = kind === 'quote';
   const quoteDoc = isQuote ? (doc as Quote) : null;
   const docLabel = isQuote ? (quoteDoc?.docType === 'Estimate' ? 'Estimate' : 'Quote') : 'Invoice';
@@ -86,7 +73,6 @@ function buildLetterheadHtml({
   const invoiceStatus = !isQuote ? getEffectiveInvoiceStatus(doc as Invoice) : null;
   const dateLabel = isQuote ? 'Valid Until' : 'Due Date';
   const secondaryDate = isQuote ? (doc as Quote).validUntil : (doc as Invoice).dueDate;
-  const photos = includePhotos && Array.isArray(doc.photos) ? doc.photos : [];
 
   const defaultLogoUrl =
     typeof window !== 'undefined'
@@ -160,14 +146,6 @@ function buildLetterheadHtml({
         )}</div>`
       : `<div style="${pillBase} background: #fef3c7; color: #92400e;">UNPAID</div>`;
 
-  const watermarkHtml = isPro
-    ? ''
-    : `
-      <div style="margin-top: 32px; padding-top: 14px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 11px; color: #94a3b8; letter-spacing: 0.01em;">
-        Created with TabTally &bull; tabtallystudio.com
-      </div>
-    `;
-
   const totalLabel =
     docLabel === 'Estimate'
       ? 'Estimated Total'
@@ -175,14 +153,23 @@ function buildLetterheadHtml({
       ? 'Quoted Total'
       : 'Total Due';
 
+  const photoNoticeHtml =
+    photoCount > 0
+      ? `<div style="margin-top: 16px; font-size: 11.5px; color: #2563eb; font-weight: 600;">
+          See attached Job Site &amp; Reference Photos (${photoCount} photo${
+          photoCount === 1 ? '' : 's'
+        }) on the following page${photoCount > PHOTOS_PER_PAGE ? 's' : ''}.
+        </div>`
+      : '';
+
   return `
-    <div style="width: 794px; min-height: 1080px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 48px 50px 42px 50px; display: flex; flex-direction: column; justify-content: space-between;">
+    <div style="width: ${PDF_WIDTH_PX}px; min-height: ${PDF_LETTER_HEIGHT_PX}px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 44px 50px 38px 50px; display: flex; flex-direction: column; justify-content: space-between;">
       <div>
         <!-- Top Brand Accent Bar -->
-        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, #2563eb 100%); border-radius: 4px; margin-bottom: 30px;"></div>
+        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, #2563eb 100%); border-radius: 4px; margin-bottom: 28px;"></div>
 
         <!-- Header Row -->
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; margin-bottom: 34px;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; margin-bottom: 30px;">
           <div style="max-width: 58%;">
             ${logoBlock}
             ${businessNameLine}
@@ -235,8 +222,8 @@ function buildLetterheadHtml({
           </div>
         </div>
 
-        <!-- Client & Service Address Card -->
-        <div style="display: flex; justify-content: space-between; gap: 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin-bottom: 28px;">
+        <!-- Client & Job Location Card -->
+        <div style="display: flex; justify-content: space-between; gap: 24px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin-bottom: 26px;">
           <div style="flex: 1;">
             <div style="font-size: 11px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
               ${isQuote ? 'Prepared For' : 'Bill To'}
@@ -266,7 +253,7 @@ function buildLetterheadHtml({
         </div>
 
         <!-- Line Items Table -->
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 26px;">
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
           <thead>
             <tr style="background: #0f2342; color: #ffffff;">
               <th style="padding: 11px 14px; text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border-top-left-radius: 8px;">
@@ -289,7 +276,7 @@ function buildLetterheadHtml({
         </table>
 
         <!-- Totals Box -->
-        <div style="display: flex; justify-content: flex-end; margin-bottom: 26px;">
+        <div style="display: flex; justify-content: flex-end; margin-bottom: 24px;">
           <div style="width: 310px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px;">
             <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-bottom: 8px;">
               <span>Subtotal</span>
@@ -330,32 +317,139 @@ function buildLetterheadHtml({
             : ''
         }
 
-        ${buildPhotosHtml(photos)}
+        ${photoNoticeHtml}
       </div>
 
-      ${watermarkHtml}
+      ${buildWatermarkHtml(isPro)}
     </div>
   `;
 }
 
 /**
- * Renders the document letterhead (including attached job-site photos) to a PDF artifact.
+ * Renders a dedicated US-Letter-sized Photo Appendix page (up to 4 photos in a crisp 2x2 grid)
+ * so photos are NEVER sliced across page boundaries.
  */
-export async function generatePdfArtifact(
-  options: PdfDocOptions
-): Promise<GeneratedPdfArtifact> {
+function buildPhotoAppendixPageHtml({
+  photos,
+  pageIndex,
+  totalPhotoPages,
+  startPhotoNum,
+  totalPhotos,
+  docLabel,
+  docNumber,
+  clientName,
+  businessName,
+  isPro,
+}: {
+  photos: PhotoAttachment[];
+  pageIndex: number;
+  totalPhotoPages: number;
+  startPhotoNum: number;
+  totalPhotos: number;
+  docLabel: string;
+  docNumber: string;
+  clientName: string;
+  businessName: string;
+  isPro: boolean;
+}): string {
+  const isSingleRow = photos.length <= 2;
+  const imgBoxHeight = isSingleRow ? 340 : 285;
+
+  const rows: PhotoAttachment[][] = [];
+  for (let i = 0; i < photos.length; i += 2) {
+    rows.push(photos.slice(i, i + 2));
+  }
+
+  const gridHtml = rows
+    .map((row, rowIdx) => {
+      const cells = row
+        .map((photo, colIdx) => {
+          const photoNum = startPhotoNum + rowIdx * 2 + colIdx;
+          const captionText = photo.caption
+            ? escapeHtml(photo.caption)
+            : `Photo ${photoNum}`;
+          return `
+            <td style="width: 50%; vertical-align: top; padding: ${
+              colIdx === 0 ? '0 8px 16px 0' : '0 0 16px 8px'
+            };">
+              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px; box-sizing: border-box;">
+                <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; height: ${imgBoxHeight}px; background: #ffffff; border: 1px solid #eef2f7; border-radius: 8px;">
+                  <tr>
+                    <td style="text-align: center; vertical-align: middle; padding: 6px;">
+                      <img src="${photo.base64}" alt="${captionText}" style="max-width: 100%; max-height: ${
+            imgBoxHeight - 14
+          }px; width: auto; height: auto; display: inline-block;" />
+                    </td>
+                  </tr>
+                </table>
+                <div style="margin-top: 9px; font-size: 12px; color: #1e293b; font-weight: 600; line-height: 1.4;">
+                  <span style="color: #2563eb; font-family: 'JetBrains Mono', monospace; font-size: 11px; margin-right: 6px;">#${photoNum}</span>${captionText}
+                </div>
+              </div>
+            </td>
+          `;
+        })
+        .join('');
+
+      const filler =
+        row.length === 1 ? `<td style="width: 50%; padding: 0 0 16px 8px;"></td>` : '';
+
+      return `<tr>${cells}${filler}</tr>`;
+    })
+    .join('');
+
+  return `
+    <div style="width: ${PDF_WIDTH_PX}px; height: ${PDF_LETTER_HEIGHT_PX}px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 44px 50px 38px 50px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;">
+      <div>
+        <!-- Top Brand Accent Bar -->
+        <div style="height: 6px; width: 100%; background: linear-gradient(90deg, #0f2342 0%, #2563eb 100%); border-radius: 4px; margin-bottom: 24px;"></div>
+
+        <!-- Compact Appendix Header -->
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 22px;">
+          <div>
+            <div style="font-size: 11px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em;">
+              Job Site &amp; Reference Photos (${totalPhotos})
+            </div>
+            <div style="font-size: 18px; font-weight: 800; color: #0f172a; margin-top: 4px;">
+              ${escapeHtml(docLabel)} #${escapeHtml(docNumber)} &mdash; ${escapeHtml(
+    clientName || 'Client'
+  )}
+            </div>
+          </div>
+          <div style="text-align: right; font-size: 11.5px; color: #64748b;">
+            <div style="font-weight: 700; color: #334155;">${escapeHtml(
+              businessName || 'TabTally'
+            )}</div>
+            <div style="margin-top: 2px;">Photo Page ${pageIndex + 1} of ${totalPhotoPages}</div>
+          </div>
+        </div>
+
+        <!-- Fixed 2-Column Photo Table (Zero Split Across Pages) -->
+        <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+          ${gridHtml}
+        </table>
+      </div>
+
+      ${buildWatermarkHtml(isPro)}
+    </div>
+  `;
+}
+
+async function renderHtmlElementToCanvas(
+  html: string,
+  html2canvas: typeof import('html2canvas').default
+): Promise<HTMLCanvasElement> {
   const container = document.createElement('div');
   container.style.position = 'fixed';
   container.style.left = '-10000px';
   container.style.top = '0';
   container.style.zIndex = '-1';
   container.style.background = '#ffffff';
-  container.innerHTML = buildLetterheadHtml(options);
+  container.innerHTML = html;
   document.body.appendChild(container);
 
   try {
     const target = container.firstElementChild as HTMLElement;
-
     const imgs = Array.from(target.querySelectorAll('img'));
     await Promise.all(
       imgs.map(
@@ -368,61 +462,112 @@ export async function generatePdfArtifact(
       )
     );
 
-    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-      import('html2canvas'),
-      import('jspdf'),
-    ]);
-
-    const canvas = await html2canvas(target, {
+    return await html2canvas(target, {
       scale: 2,
       useCORS: true,
       backgroundColor: '#ffffff',
       logging: false,
-      windowWidth: 794,
+      windowWidth: PDF_WIDTH_PX,
     });
-
-    const imgData = canvas.toDataURL('image/jpeg', 0.92);
-    const pdf = new jsPDF({
-      orientation: 'portrait',
-      unit: 'pt',
-      format: 'letter',
-    });
-
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const imgWidth = pageWidth;
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-    let heightLeft = imgHeight;
-    let position = 0;
-
-    pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-    heightLeft -= pageHeight;
-
-    while (heightLeft > 2) {
-      position = heightLeft - imgHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-      heightLeft -= pageHeight;
-    }
-
-    const suffix = extractNumericSuffix(options.doc.number);
-    const docTitle =
-      options.kind === 'quote'
-        ? (options.doc as Quote).docType === 'Estimate'
-          ? 'Estimate'
-          : 'Quote'
-        : 'Invoice';
-    const filename = `${docTitle}-${suffix}.pdf`;
-
-    const dataUri = pdf.output('datauristring');
-    const base64Data = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
-    const blob = pdf.output('blob');
-
-    return { filename, base64Data, blob, docTitle };
   } finally {
     document.body.removeChild(container);
   }
+}
+
+/**
+ * Renders the document letterhead plus dedicated 2x2 Photo Appendix pages (never splitting photos across pages).
+ */
+export async function generatePdfArtifact(
+  options: PdfDocOptions
+): Promise<GeneratedPdfArtifact> {
+  const { includePhotos = true } = options;
+  const photos =
+    includePhotos && Array.isArray(options.doc.photos) ? options.doc.photos : [];
+
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas'),
+    import('jspdf'),
+  ]);
+
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'letter',
+  });
+
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+
+  // 1. Render main Quote / Estimate / Invoice pages
+  const mainHtml = buildMainLetterheadHtml({
+    kind: options.kind,
+    doc: options.doc,
+    business: options.business,
+    isPro: options.isPro,
+    photoCount: photos.length,
+  });
+
+  const mainCanvas = await renderHtmlElementToCanvas(mainHtml, html2canvas);
+  const mainImgData = mainCanvas.toDataURL('image/jpeg', 0.92);
+  const mainImgWidth = pageWidth;
+  const mainImgHeight = (mainCanvas.height * mainImgWidth) / mainCanvas.width;
+
+  let heightLeft = mainImgHeight;
+  let position = 0;
+
+  pdf.addImage(mainImgData, 'JPEG', 0, position, mainImgWidth, mainImgHeight, undefined, 'FAST');
+  heightLeft -= pageHeight;
+
+  while (heightLeft > 4) {
+    position = heightLeft - mainImgHeight;
+    pdf.addPage();
+    pdf.addImage(mainImgData, 'JPEG', 0, position, mainImgWidth, mainImgHeight, undefined, 'FAST');
+    heightLeft -= pageHeight;
+  }
+
+  // 2. Render dedicated Photo Appendix pages (max 4 photos per page -> zero split photos!)
+  const docTitle =
+    options.kind === 'quote'
+      ? (options.doc as Quote).docType === 'Estimate'
+        ? 'Estimate'
+        : 'Quote'
+      : 'Invoice';
+
+  if (photos.length > 0) {
+    const totalPhotoPages = Math.ceil(photos.length / PHOTOS_PER_PAGE);
+    for (let pageIdx = 0; pageIdx < totalPhotoPages; pageIdx += 1) {
+      const slice = photos.slice(
+        pageIdx * PHOTOS_PER_PAGE,
+        (pageIdx + 1) * PHOTOS_PER_PAGE
+      );
+      const photoPageHtml = buildPhotoAppendixPageHtml({
+        photos: slice,
+        pageIndex: pageIdx,
+        totalPhotoPages,
+        startPhotoNum: pageIdx * PHOTOS_PER_PAGE + 1,
+        totalPhotos: photos.length,
+        docLabel: docTitle,
+        docNumber: options.doc.number,
+        clientName: options.doc.clientName,
+        businessName: options.business.name,
+        isPro: options.isPro,
+      });
+
+      const photoCanvas = await renderHtmlElementToCanvas(photoPageHtml, html2canvas);
+      const photoImgData = photoCanvas.toDataURL('image/jpeg', 0.9);
+      pdf.addPage();
+      pdf.addImage(photoImgData, 'JPEG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
+    }
+  }
+
+  const suffix = extractNumericSuffix(options.doc.number);
+  const filename = `${docTitle}-${suffix}.pdf`;
+
+  const dataUri = pdf.output('datauristring');
+  const base64Data = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
+  const blob = pdf.output('blob');
+
+  return { filename, base64Data, blob, docTitle };
 }
 
 /**

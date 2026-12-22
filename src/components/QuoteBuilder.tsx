@@ -233,6 +233,51 @@ export function QuoteBuilder({
     await processSelectedPhotoFiles(selectedFiles);
   };
 
+  const handleTakePhotoClick = async () => {
+    if (photos.length >= MAX_PHOTOS_PER_DOC) {
+      setPhotoError(`Maximum ${MAX_PHOTOS_PER_DOC} photos per document.`);
+      return;
+    }
+
+    try {
+      const { isNativeAndroid, captureNativePhoto } = await import(
+        '../services/nativeShare'
+      );
+      if (isNativeAndroid()) {
+        setPhotoError('');
+        setIsProcessingPhotos(true);
+        try {
+          const captured = await captureNativePhoto(900);
+          if (!captured.cancelled && captured.base64) {
+            setPhotos((prev) => [
+              ...prev,
+              {
+                id: generateId('photo'),
+                base64: captured.base64!,
+                caption: '',
+                width: captured.width || 900,
+                height: captured.height || 675,
+                sizeKb: captured.sizeKb || 45,
+                addedAt: new Date().toISOString(),
+              },
+            ]);
+          }
+        } finally {
+          setIsProcessingPhotos(false);
+        }
+        return;
+      }
+    } catch (err) {
+      setIsProcessingPhotos(false);
+      setPhotoError(
+        err instanceof Error ? err.message : 'Unable to open camera.'
+      );
+      return;
+    }
+
+    cameraInputRef.current?.click();
+  };
+
   const updatePhotoCaption = (id: string, caption: string) => {
     setPhotos((prev) =>
       prev.map((p) => (p.id === id ? { ...p, caption } : p))
@@ -634,7 +679,7 @@ export function QuoteBuilder({
                 <button
                   type="button"
                   id="take-site-photo-btn"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={() => void handleTakePhotoClick()}
                   disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
                   className="btn-secondary py-2 px-3 text-xs"
                 >

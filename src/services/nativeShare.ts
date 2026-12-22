@@ -1,6 +1,15 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
+export interface NativeCapturedPhoto {
+  cancelled: boolean;
+  base64?: string;
+  width?: number;
+  height?: number;
+  sizeKb?: number;
+}
+
 interface NativeFileSharePlugin {
+  capturePhoto(options?: { maxDimension?: number }): Promise<NativeCapturedPhoto>;
   shareFile(options: {
     filename: string;
     base64Data: string;
@@ -21,6 +30,12 @@ const NativeFileShare = registerPlugin<NativeFileSharePlugin>('NativeFileShare')
 
 export function isNativeAndroid(): boolean {
   return Capacitor.isNativePlatform();
+}
+
+export async function captureNativePhoto(
+  maxDimension = 900
+): Promise<NativeCapturedPhoto> {
+  return NativeFileShare.capturePhoto({ maxDimension });
 }
 
 export async function shareNativeFile(options: {
