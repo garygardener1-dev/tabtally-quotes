@@ -1,5 +1,6 @@
 import type { BackupPayload } from '../types';
 import { validateBackupPayload } from './storage';
+import { authorizeNativeGoogleDrive, isNativeAndroid } from './nativeShare';
 
 export const BACKUP_FILENAME = 'tabtally-quotes-backup.json';
 export const DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
@@ -56,24 +57,48 @@ export function isGisLoaded(): boolean {
 }
 
 /**
- * Prompts the user via Google Identity Services (GIS) to authorize the Drive AppData scope.
+ * Prompts the user via native Android Play Services AuthorizationClient (on Android APK)
+ * or Google Identity Services (on Web/PWA) to authorize the Drive AppData scope.
  */
 export function requestGoogleDriveToken(
   clientId: string,
   promptMode: '' | 'consent' | 'select_account' = ''
 ): Promise<DriveSession> {
   return new Promise((resolve, reject) => {
+    if (!navigator.onLine) {
+      reject(new Error('You are currently offline. Connect to the internet to sign in with Google.'));
+      return;
+    }
+
+    if (isNativeAndroid()) {
+      authorizeNativeGoogleDrive()
+        .then((result) => {
+          if (!result?.accessToken) {
+            reject(new Error('Google Sign-In did not return an access token.'));
+            return;
+          }
+          const expiresInSec = Number(result.expiresIn) || 3500;
+          resolve({
+            accessToken: result.accessToken,
+            expiresAt: Date.now() + (expiresInSec - 60) * 1000,
+          });
+        })
+        .catch((err) => {
+          reject(
+            err instanceof Error
+              ? err
+              : new Error(typeof err === 'string' ? err : 'Android Google Sign-In failed.')
+          );
+        });
+      return;
+    }
+
     if (!clientId.trim()) {
       reject(
         new Error(
           'Google Client ID is not configured. Paste your OAuth 2.0 Web Client ID in Settings or set VITE_GOOGLE_CLIENT_ID.'
         )
       );
-      return;
-    }
-
-    if (!navigator.onLine) {
-      reject(new Error('You are currently offline. Connect to the internet to sign in with Google.'));
       return;
     }
 
@@ -135,6 +160,17 @@ export function requestGoogleDriveToken(
 export function revokeGoogleDriveToken(accessToken: string | null): void {
   if (!accessToken) return;
   try {
+    if (isNativeAndroid()) {
+      if (navigator.onLine) {
+        fetch(
+          `https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(accessToken)}`,
+          { method: 'POST' }
+        ).catch(() => {
+          // Ignore revoke errors
+        });
+      }
+      return;
+    }
     window.google?.accounts?.oauth2?.revoke(accessToken, () => {
       // Token revoked
     });

@@ -8,6 +8,11 @@ export interface NativeCapturedPhoto {
   sizeKb?: number;
 }
 
+export interface NativeGoogleAuthResult {
+  accessToken: string;
+  expiresIn?: number;
+}
+
 interface NativeFileSharePlugin {
   capturePhoto(options?: { maxDimension?: number }): Promise<NativeCapturedPhoto>;
   shareFile(options: {
@@ -25,6 +30,7 @@ interface NativeFileSharePlugin {
     mimeType?: string;
   }): Promise<void>;
   shareText(options: { text: string; title?: string }): Promise<void>;
+  authorizeGoogleDrive(): Promise<NativeGoogleAuthResult>;
 }
 
 const NativeFileShare = registerPlugin<NativeFileSharePlugin>('NativeFileShare');
@@ -64,4 +70,8 @@ export async function shareNativeText(options: {
   title?: string;
 }): Promise<void> {
   await NativeFileShare.shareText(options);
+}
+
+export async function authorizeNativeGoogleDrive(): Promise<NativeGoogleAuthResult> {
+  return NativeFileShare.authorizeGoogleDrive();
 }

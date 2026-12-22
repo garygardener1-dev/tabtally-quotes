@@ -2,6 +2,7 @@ package com.tabtallystudio.quotes;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -12,6 +13,9 @@ import android.provider.MediaStore;
 import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
@@ -23,11 +27,18 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.CommonStatusCodes;
+import com.google.android.gms.common.api.Scope;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Collections;
 
 @CapacitorPlugin(
     name = "NativeFileShare",
@@ -40,7 +51,20 @@ import java.io.IOException;
 )
 public class NativeFileSharePlugin extends Plugin {
 
+    private static final String DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+
     private File pendingPhotoFile = null;
+    private ActivityResultLauncher<IntentSenderRequest> googleAuthLauncher;
+    private PluginCall pendingAuthCall = null;
+
+    @Override
+    public void load() {
+        super.load();
+        googleAuthLauncher = getBridge().registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            this::handleGoogleAuthActivityResult
+        );
+    }
 
     private Uri writeBase64ToCache(String filename, String base64Data) throws IOException {
         String safeName = new File(filename).getName();
@@ -293,5 +317,117 @@ public class NativeFileSharePlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Failed to share text: " + e.getMessage(), e);
         }
+    }
+
+    @PluginMethod
+    public void authorizeGoogleDrive(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Android activity is not available.");
+            return;
+        }
+        if (googleAuthLauncher == null) {
+            call.reject("Google Sign-In launcher was not initialized.");
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                AuthorizationRequest authorizationRequest = AuthorizationRequest.builder()
+                    .setRequestedScopes(Collections.singletonList(new Scope(DRIVE_APPDATA_SCOPE)))
+                    .build();
+
+                Identity.getAuthorizationClient(activity)
+                    .authorize(authorizationRequest)
+                    .addOnSuccessListener(activity, authorizationResult -> {
+                        if (authorizationResult.hasResolution()) {
+                            PendingIntent pendingIntent = authorizationResult.getPendingIntent();
+                            if (pendingIntent == null) {
+                                call.reject("Google Sign-In consent screen could not be opened.");
+                                return;
+                            }
+                            if (pendingAuthCall != null) {
+                                pendingAuthCall.reject("Superseded by a new Google Sign-In request.");
+                            }
+                            pendingAuthCall = call;
+                            try {
+                                IntentSenderRequest intentSenderRequest =
+                                    new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build();
+                                googleAuthLauncher.launch(intentSenderRequest);
+                            } catch (Exception e) {
+                                pendingAuthCall = null;
+                                call.reject("Could not launch Google Sign-In screen: " + e.getMessage(), e);
+                            }
+                        } else {
+                            String accessToken = authorizationResult.getAccessToken();
+                            if (accessToken == null || accessToken.isEmpty()) {
+                                call.reject("Google Sign-In did not return an access token.");
+                                return;
+                            }
+                            JSObject ret = new JSObject();
+                            ret.put("accessToken", accessToken);
+                            ret.put("expiresIn", 3500);
+                            call.resolve(ret);
+                        }
+                    })
+                    .addOnFailureListener(activity, e -> call.reject(formatGoogleAuthError(e), e));
+            } catch (Exception e) {
+                call.reject("Could not start Google Sign-In: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    private void handleGoogleAuthActivityResult(ActivityResult result) {
+        PluginCall call = pendingAuthCall;
+        pendingAuthCall = null;
+        if (call == null) {
+            return;
+        }
+
+        if (result.getResultCode() != Activity.RESULT_OK) {
+            call.reject("Google Sign-In was cancelled.");
+            return;
+        }
+
+        try {
+            AuthorizationResult authResult = Identity
+                .getAuthorizationClient(getActivity())
+                .getAuthorizationResultFromIntent(result.getData());
+
+            String accessToken = authResult.getAccessToken();
+            if (accessToken == null || accessToken.isEmpty()) {
+                call.reject("Google Sign-In did not return an access token.");
+                return;
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("accessToken", accessToken);
+            ret.put("expiresIn", 3500);
+            call.resolve(ret);
+        } catch (ApiException e) {
+            call.reject(formatGoogleAuthError(e), e);
+        } catch (Exception e) {
+            call.reject("Google Sign-In failed: " + e.getMessage(), e);
+        }
+    }
+
+    private String formatGoogleAuthError(Exception e) {
+        if (e instanceof ApiException) {
+            int code = ((ApiException) e).getStatusCode();
+            if (code == CommonStatusCodes.DEVELOPER_ERROR) {
+                return "Android Google Sign-In is not authorized for this app signature yet (Error 10). Add an Android OAuth Client ID for com.tabtallystudio.quotes with your keystore SHA-1 in Google Cloud Console.";
+            }
+            if (code == CommonStatusCodes.CANCELED) {
+                return "Google Sign-In was cancelled.";
+            }
+            if (code == CommonStatusCodes.NETWORK_ERROR) {
+                return "Network error while connecting to Google. Check your internet connection and try again.";
+            }
+            if (code == CommonStatusCodes.SIGN_IN_REQUIRED) {
+                return "Please sign in to a Google account on this Android device first.";
+            }
+            return "Google Sign-In failed (code " + code + "): " + e.getMessage();
+        }
+        return "Google Sign-In failed: " + (e.getMessage() != null ? e.getMessage() : "Unknown error");
     }
 }

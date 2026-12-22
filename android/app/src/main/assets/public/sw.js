@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tabtally-quotes-v12';
+const CACHE_NAME = 'tabtally-quotes-v13';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -8,15 +8,14 @@ const APP_SHELL_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
-  '/assets/browser-Ber_e0Ht.js',
-  '/assets/html2canvas-Abo-7WRZ.js',
+  '/assets/browser-CGWvezmV.js',
+  '/assets/html2canvas-DqBLcATY.js',
+  '/assets/index-Azwu5btU.js',
   '/assets/index-CJrdoimA.css',
-  '/assets/index-DdCNnjQ_.js',
-  '/assets/index.es-f1zecM7I.js',
-  '/assets/jspdf.es.min-CESJ-xYm.js',
-  '/assets/nativeShare-Bhmx-9vU.js',
+  '/assets/index.es-DzYywMrV.js',
+  '/assets/jspdf.es.min-DiDemPQJ.js',
   '/assets/purify.es-BKhw-OoW.js',
-  '/assets/syncMerge-DNrnwIn9.js',
+  '/assets/syncMerge-BT0z5-b2.js',
 ];
 
 self.addEventListener('install', (event) => {
