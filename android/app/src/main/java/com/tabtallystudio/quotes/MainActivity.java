@@ -18,18 +18,33 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeFileSharePlugin.class);
         super.onCreate(savedInstanceState);
 
-        // Keep WebView below top status bar / camera cutout and above bottom gesture bar (Android 15/16 edge-to-edge)
+        // Keep WebView below top status bar / camera cutout and above bottom gesture bar (Android 15/16 edge-to-edge).
+        // Capacitor's SystemBars plugin already pads decorView for the keyboard (IME), so contentView must NOT add IME padding again.
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             contentView.setBackgroundColor(Color.WHITE);
             ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
-                Insets insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars()
-                        | WindowInsetsCompat.Type.displayCutout()
-                        | WindowInsetsCompat.Type.ime()
+                Insets sysBars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                 );
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                return WindowInsetsCompat.CONSUMED;
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+
+                view.setPadding(
+                    sysBars.left,
+                    sysBars.top,
+                    sysBars.right,
+                    imeVisible ? 0 : sysBars.bottom
+                );
+
+                // Clear already-applied system bar & IME insets so WebView >= 139 doesn't shrink a second time
+                return new WindowInsetsCompat.Builder(windowInsets)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                        Insets.NONE
+                    )
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .setVisible(WindowInsetsCompat.Type.ime(), false)
+                    .build();
             });
             ViewCompat.requestApplyInsets(contentView);
         }

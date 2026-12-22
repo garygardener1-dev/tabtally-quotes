@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { FileSpreadsheet, FileText, Settings, Users } from 'lucide-react';
 import type { NavTab } from '../types';
 
@@ -7,11 +8,47 @@ interface MobileBottomNavProps {
   unpaidInvoiceCount: number;
 }
 
+function isTextInputElement(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') {
+    const type = (el as HTMLInputElement).type.toLowerCase();
+    return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(
+      type
+    );
+  }
+  return el.isContentEditable;
+}
+
 export function MobileBottomNav({
   activeTab,
   onSelectTab,
   unpaidInvoiceCount,
 }: MobileBottomNavProps) {
+  const [isTyping, setIsTyping] = useState(false);
+
+  useEffect(() => {
+    const handleFocusIn = (e: FocusEvent) => {
+      if (isTextInputElement(e.target)) {
+        setIsTyping(true);
+      }
+    };
+    const handleFocusOut = () => {
+      window.setTimeout(() => {
+        setIsTyping(isTextInputElement(document.activeElement));
+      }, 60);
+    };
+    window.addEventListener('focusin', handleFocusIn);
+    window.addEventListener('focusout', handleFocusOut);
+    return () => {
+      window.removeEventListener('focusin', handleFocusIn);
+      window.removeEventListener('focusout', handleFocusOut);
+    };
+  }, []);
+
+  if (isTyping) return null;
+
   const items: { id: NavTab; label: string; icon: typeof FileText; dot?: boolean }[] = [
     { id: 'quotes', label: 'Quotes', icon: FileText },
     {
