@@ -111,8 +111,9 @@ export const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   docStyle: { ...DEFAULT_DOCUMENT_STYLE },
 };
 
-export function createSampleClients(): Client[] {
-  const now = new Date().toISOString();
+export const DEFAULT_SAMPLE_TIMESTAMP = '2025-01-01T00:00:00.000Z';
+
+export function createSampleClients(timestamp = DEFAULT_SAMPLE_TIMESTAMP): Client[] {
   return [
     {
       id: 'client_sample_1',
@@ -120,8 +121,8 @@ export function createSampleClients(): Client[] {
       email: 'claire.henderson@example.com',
       phone: '(416) 555-0148',
       address: '88 Birchview Crescent, Toronto, ON',
-      createdAt: now,
-      updatedAt: now,
+      createdAt: timestamp,
+      updatedAt: timestamp,
       isSample: true,
     },
     {
@@ -130,16 +131,18 @@ export function createSampleClients(): Client[] {
       email: 'office@harbourdental.example',
       phone: '(416) 555-0172',
       address: '215 Lakeshore Blvd W, Unit 300, Toronto, ON',
-      createdAt: now,
-      updatedAt: now,
+      createdAt: timestamp,
+      updatedAt: timestamp,
       isSample: true,
     },
   ];
 }
 
-export function createSampleQuotes(business: BusinessProfile): Quote[] {
+export function createSampleQuotes(
+  business: BusinessProfile,
+  timestamp = DEFAULT_SAMPLE_TIMESTAMP
+): Quote[] {
   const today = todayISO();
-  const now = new Date().toISOString();
   return [
     {
       id: 'quote_sample_1',
@@ -190,15 +193,17 @@ export function createSampleQuotes(business: BusinessProfile): Quote[] {
       notes:
         'Sample estimate — try adding site photos, unchecking optional items, emailing the client, or clicking "Convert Selected to Invoice"! Does not count toward your free limit.',
       isSample: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: timestamp,
+      updatedAt: timestamp,
     },
   ];
 }
 
-export function createSampleInvoices(business: BusinessProfile): Invoice[] {
+export function createSampleInvoices(
+  business: BusinessProfile,
+  timestamp = DEFAULT_SAMPLE_TIMESTAMP
+): Invoice[] {
   const today = todayISO();
-  const now = new Date().toISOString();
   return [
     {
       id: 'inv_sample_1',
@@ -234,8 +239,8 @@ export function createSampleInvoices(business: BusinessProfile): Invoice[] {
       notes:
         'Sample invoice — test 1-tap "Mark Paid", "Send Email", or "Download PDF". Sample documents never count against your free limit.',
       isSample: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: timestamp,
+      updatedAt: timestamp,
     },
   ];
 }
@@ -256,6 +261,7 @@ export function createInitialAppData(): AppData {
     googleDrive: {
       customClientId: '',
       autoSync: true,
+      isLinked: false,
       lastBackedUpAt: null,
       lastBackupSizeKb: null,
     },

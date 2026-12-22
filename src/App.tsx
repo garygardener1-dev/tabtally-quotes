@@ -32,13 +32,18 @@ import {
   validateBackupPayload,
 } from './services/storage';
 import {
+  clearSavedDriveSession,
   downloadDriveBackup,
   getEffectiveGoogleClientId,
+  loadSavedDriveSession,
   requestGoogleDriveToken,
   revokeGoogleDriveToken,
+  saveDriveSession,
   smartSyncWithDrive,
   type DriveSession,
 } from './services/googleDrive';
+import { isNativeAndroid } from './services/nativeShare';
+import { mergeBackups, type MergeStats } from './utils/syncMerge';
 import { generateAndDownloadPdf } from './services/pdfGenerator';
 import { exportInvoicesCsv } from './services/csvExport';
 import type { EmailSendResult } from './services/emailService';
@@ -112,8 +117,14 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [driveSession, setDriveSession] = useState<DriveSession | null>(null);
-  const [cloudStatus, setCloudStatus] = useState<CloudStatus>('disconnected');
+  const [driveSession, setDriveSessionState] = useState<DriveSession | null>(() =>
+    loadSavedDriveSession()
+  );
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
+    if (loadSavedDriveSession()) return 'connected';
+    return 'disconnected';
+  });
   const [cloudError, setCloudError] = useState<string | null>(null);
 
   // Toasts
@@ -122,7 +133,27 @@ export default function App() {
   const dataRef = useRef(data);
   dataRef.current = data;
 
+  const driveSessionRef = useRef<DriveSession | null>(driveSession);
+  driveSessionRef.current = driveSession;
+
   const autoSyncTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef(false);
+  const pendingResyncRef = useRef(false);
+  const lastForegroundSyncRef = useRef(0);
+
+  const setDriveSession = useCallback((session: DriveSession | null) => {
+    driveSessionRef.current = session;
+    setDriveSessionState(session);
+    saveDriveSession(session);
+  }, []);
+
+  const makeDeletionTimestamp = (updatedAt?: string, createdAt?: string): string => {
+    const itemMs = Math.max(
+      Date.parse(updatedAt || '') || 0,
+      Date.parse(createdAt || '') || 0
+    );
+    return new Date(Math.max(Date.now(), itemMs) + 1000).toISOString();
+  };
 
   const notify = useCallback(
     (type: ToastItem['type'], title: string, message?: string) => {
@@ -164,13 +195,213 @@ export default function App() {
     }
   }, [notify]);
 
+  // Helper to safely merge a Drive payload with the latest local state (never drops mid-flight edits/deletes)
+  const applyMergedDrivePayload = useCallback(
+    (
+      merged: ReturnType<typeof buildBackupPayload>,
+      modifiedTime: string,
+      sizeKb: number,
+      markLinked = false
+    ) => {
+      setData((prev) => {
+        const reconciled = mergeBackups(buildBackupPayload(prev), merged).merged;
+        return {
+          ...prev,
+          business: reconciled.business,
+          businessUpdatedAt: reconciled.businessUpdatedAt ?? prev.businessUpdatedAt,
+          serviceCatalog: reconciled.serviceCatalog ?? prev.serviceCatalog,
+          clients: reconciled.clients,
+          quotes: reconciled.quotes,
+          invoices: reconciled.invoices,
+          deletedIds: reconciled.deletedIds ?? prev.deletedIds,
+          nextQuoteSeq: reconciled.nextQuoteSeq,
+          nextEstimateSeq: reconciled.nextEstimateSeq ?? prev.nextEstimateSeq,
+          nextInvoiceSeq: reconciled.nextInvoiceSeq,
+          googleDrive: {
+            ...prev.googleDrive,
+            ...(markLinked ? { isLinked: true } : {}),
+            lastBackedUpAt: modifiedTime,
+            lastBackupSizeKb: sizeKb,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const ensureValidDriveToken = useCallback(
+    async (options?: { allowInteractive?: boolean; forceRefresh?: boolean }): Promise<string> => {
+      const current = driveSessionRef.current;
+      if (!options?.forceRefresh && current && current.expiresAt > Date.now()) {
+        return current.accessToken;
+      }
+
+      const clientId = getEffectiveGoogleClientId(
+        dataRef.current.googleDrive.customClientId
+      );
+
+      // On Android APK, Play Services AuthorizationClient silently refreshes the token with zero popup once granted.
+      if (isNativeAndroid() || options?.allowInteractive) {
+        const refreshed = await requestGoogleDriveToken(clientId, '');
+        setDriveSession(refreshed);
+        return refreshed.accessToken;
+      }
+
+      throw new Error('GOOGLE_TOKEN_EXPIRED');
+    },
+    [setDriveSession]
+  );
+
+  const runSmartDriveSync = useCallback(
+    async (options: {
+      allowInteractive: boolean;
+      markLinked?: boolean;
+    }): Promise<{
+      modifiedTime: string;
+      sizeKb: number;
+      stats: MergeStats;
+    } | null> => {
+      if (syncInFlightRef.current) {
+        pendingResyncRef.current = true;
+        return null;
+      }
+
+      syncInFlightRef.current = true;
+      setCloudStatus('syncing');
+      setCloudError(null);
+
+      try {
+        let token = await ensureValidDriveToken({
+          allowInteractive: options.allowInteractive,
+        });
+        const payload = buildBackupPayload(dataRef.current);
+
+        let result;
+        try {
+          result = await smartSyncWithDrive(token, payload);
+        } catch (err) {
+          if (
+            err instanceof Error &&
+            err.message === 'GOOGLE_TOKEN_EXPIRED' &&
+            isNativeAndroid()
+          ) {
+            // Silently refresh expired Android token once and retry
+            token = await ensureValidDriveToken({
+              allowInteractive: false,
+              forceRefresh: true,
+            });
+            result = await smartSyncWithDrive(
+              token,
+              buildBackupPayload(dataRef.current)
+            );
+          } else {
+            throw err;
+          }
+        }
+
+        applyMergedDrivePayload(
+          result.mergedPayload,
+          result.modifiedTime,
+          result.sizeKb,
+          options.markLinked
+        );
+        setCloudStatus('connected');
+        lastForegroundSyncRef.current = Date.now();
+        return {
+          modifiedTime: result.modifiedTime,
+          sizeKb: result.sizeKb,
+          stats: result.stats,
+        };
+      } finally {
+        syncInFlightRef.current = false;
+        if (pendingResyncRef.current) {
+          pendingResyncRef.current = false;
+          if (
+            dataRef.current.isPro &&
+            dataRef.current.googleDrive.autoSync &&
+            navigator.onLine
+          ) {
+            window.setTimeout(() => {
+              runSmartDriveSync({ allowInteractive: false }).catch(() => {
+                // Handled gracefully
+              });
+            }, 350);
+          }
+        }
+      }
+    },
+    [applyMergedDrivePayload, ensureValidDriveToken]
+  );
+
+  // Auto-sync on app startup & whenever returning to foreground (keeps Phone <-> Desktop in sync seamlessly)
+  useEffect(() => {
+    const triggerBackgroundSync = () => {
+      const current = dataRef.current;
+      if (!current.isPro || !current.googleDrive.isLinked || !navigator.onLine) {
+        return;
+      }
+      const hasValidSession = Boolean(
+        driveSessionRef.current && driveSessionRef.current.expiresAt > Date.now()
+      );
+      if (!hasValidSession && !isNativeAndroid()) {
+        return;
+      }
+      if (Date.now() - lastForegroundSyncRef.current < 8000) {
+        return;
+      }
+
+      runSmartDriveSync({ allowInteractive: false }).catch((err) => {
+        if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+          setDriveSession(null);
+          setCloudStatus('disconnected');
+        }
+      });
+    };
+
+    // Initial silent reconnect & sync shortly after mount
+    const initTimer = window.setTimeout(triggerBackgroundSync, 600);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerBackgroundSync();
+      }
+    };
+    const handleWindowFocus = () => {
+      triggerBackgroundSync();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      window.clearTimeout(initTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [runSmartDriveSync, setDriveSession]);
+
   // Monitor online/offline status
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      setCloudStatus((prev) =>
-        prev === 'offline' ? (driveSession ? 'connected' : 'disconnected') : prev
+      const hasSession = Boolean(
+        driveSessionRef.current && driveSessionRef.current.expiresAt > Date.now()
       );
+      const linkedAndroid = Boolean(
+        isNativeAndroid() && dataRef.current.googleDrive.isLinked
+      );
+      setCloudStatus((prev) =>
+        prev === 'offline' ? (hasSession || linkedAndroid ? 'connected' : 'disconnected') : prev
+      );
+      if (
+        dataRef.current.isPro &&
+        dataRef.current.googleDrive.isLinked &&
+        dataRef.current.googleDrive.autoSync &&
+        (hasSession || linkedAndroid)
+      ) {
+        runSmartDriveSync({ allowInteractive: false }).catch(() => {
+          // Ignore silent reconnect error
+        });
+      }
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -182,7 +413,7 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [driveSession]);
+  }, [runSmartDriveSync]);
 
   // Capture PWA beforeinstallprompt and detect standalone mode
   useEffect(() => {
@@ -217,7 +448,8 @@ export default function App() {
   );
 
   const isDriveConnected = Boolean(
-    driveSession && driveSession.expiresAt > Date.now()
+    (driveSession && driveSession.expiresAt > Date.now()) ||
+      (isNativeAndroid() && data.googleDrive.isLinked)
   );
 
   // Silent Auto-Backup trigger for Google Drive
@@ -226,10 +458,18 @@ export default function App() {
       if (
         !nextData.isPro ||
         !nextData.googleDrive.autoSync ||
-        !navigator.onLine ||
-        !driveSession ||
-        driveSession.expiresAt <= Date.now()
+        !navigator.onLine
       ) {
+        return;
+      }
+
+      const hasValidSession = Boolean(
+        driveSessionRef.current && driveSessionRef.current.expiresAt > Date.now()
+      );
+      const canSilentAndroid = Boolean(
+        isNativeAndroid() && nextData.googleDrive.isLinked
+      );
+      if (!hasValidSession && !canSilentAndroid) {
         return;
       }
 
@@ -238,36 +478,13 @@ export default function App() {
       }
 
       autoSyncTimerRef.current = window.setTimeout(async () => {
-        setCloudStatus('syncing');
-        setCloudError(null);
         try {
-          const payload = buildBackupPayload(dataRef.current);
-          const result = await smartSyncWithDrive(driveSession.accessToken, payload);
-          const merged = result.mergedPayload;
-          setData((prev) => ({
-            ...prev,
-            business: merged.business,
-            businessUpdatedAt: merged.businessUpdatedAt ?? prev.businessUpdatedAt,
-            serviceCatalog: merged.serviceCatalog ?? prev.serviceCatalog,
-            clients: merged.clients,
-            quotes: merged.quotes,
-            invoices: merged.invoices,
-            deletedIds: merged.deletedIds ?? prev.deletedIds,
-            nextQuoteSeq: merged.nextQuoteSeq,
-            nextEstimateSeq: merged.nextEstimateSeq ?? prev.nextEstimateSeq,
-            nextInvoiceSeq: merged.nextInvoiceSeq,
-            googleDrive: {
-              ...prev.googleDrive,
-              lastBackedUpAt: result.modifiedTime,
-              lastBackupSizeKb: result.sizeKb,
-            },
-          }));
-          setCloudStatus('connected');
+          await runSmartDriveSync({ allowInteractive: false });
         } catch (err) {
           if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
             setDriveSession(null);
             setCloudStatus('error');
-            setCloudError('Google session expired. Sign in again in Settings to resume sync.');
+            setCloudError('Google session expired. Tap Sync Now in Settings to reconnect.');
           } else {
             setCloudStatus('error');
             setCloudError(
@@ -275,9 +492,9 @@ export default function App() {
             );
           }
         }
-      }, 900);
+      }, 800);
     },
-    [driveSession]
+    [runSmartDriveSync, setDriveSession]
   );
 
   const openUpgrade = useCallback((reason?: string) => {
@@ -520,13 +737,14 @@ export default function App() {
     if (!window.confirm(`Delete ${label} #${target.number}? This cannot be undone.`)) {
       return;
     }
+    const deletedAt = makeDeletionTimestamp(target.updatedAt, target.createdAt);
     setData((prev) => {
       const nextData: AppData = {
         ...prev,
         quotes: prev.quotes.filter((q) => q.id !== quoteId),
         deletedIds: {
           ...(prev.deletedIds || {}),
-          [quoteId]: new Date().toISOString(),
+          [quoteId]: deletedAt,
         },
       };
       scheduleSilentAutoBackup(nextData);
@@ -785,13 +1003,14 @@ export default function App() {
     if (!window.confirm(`Delete Invoice #${target.number}? This cannot be undone.`)) {
       return;
     }
+    const deletedAt = makeDeletionTimestamp(target.updatedAt, target.createdAt);
     setData((prev) => {
       const nextData: AppData = {
         ...prev,
         invoices: prev.invoices.filter((i) => i.id !== invoiceId),
         deletedIds: {
           ...(prev.deletedIds || {}),
-          [invoiceId]: new Date().toISOString(),
+          [invoiceId]: deletedAt,
         },
       };
       scheduleSilentAutoBackup(nextData);
@@ -808,7 +1027,9 @@ export default function App() {
       const nextClients = exists
         ? prev.clients.map((c) => (c.id === client.id ? client : c))
         : [client, ...prev.clients];
-      return { ...prev, clients: nextClients };
+      const nextData: AppData = { ...prev, clients: nextClients };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
     });
     notify('success', `Client "${client.name}" saved`);
   };
@@ -817,24 +1038,33 @@ export default function App() {
     const target = data.clients.find((c) => c.id === clientId);
     if (!target) return;
     if (!window.confirm(`Remove "${target.name}" from your client directory?`)) return;
-    setData((prev) => ({
-      ...prev,
-      clients: prev.clients.filter((c) => c.id !== clientId),
-      deletedIds: {
-        ...(prev.deletedIds || {}),
-        [clientId]: new Date().toISOString(),
-      },
-    }));
+    const deletedAt = makeDeletionTimestamp(target.updatedAt, target.createdAt);
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        clients: prev.clients.filter((c) => c.id !== clientId),
+        deletedIds: {
+          ...(prev.deletedIds || {}),
+          [clientId]: deletedAt,
+        },
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
     notify('info', `Removed "${target.name}"`);
   };
 
   // Business, Price List & Drive settings updates
   const handleUpdateBusiness = (patch: Partial<BusinessProfile>) => {
-    setData((prev) => ({
-      ...prev,
-      business: { ...prev.business, ...patch },
-      businessUpdatedAt: new Date().toISOString(),
-    }));
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        business: { ...prev.business, ...patch },
+        businessUpdatedAt: new Date().toISOString(),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
   };
 
   const handleUpdateServiceCatalog = (catalog: ServicePreset[]) => {
@@ -949,30 +1179,18 @@ export default function App() {
     }
   };
 
-  // Helper to apply a merged Drive backup payload into React state
-  const applyMergedDrivePayload = (
-    merged: ReturnType<typeof buildBackupPayload>,
-    modifiedTime: string,
-    sizeKb: number
-  ) => {
-    setData((prev) => ({
-      ...prev,
-      business: merged.business,
-      businessUpdatedAt: merged.businessUpdatedAt ?? prev.businessUpdatedAt,
-      serviceCatalog: merged.serviceCatalog ?? prev.serviceCatalog,
-      clients: merged.clients,
-      quotes: merged.quotes,
-      invoices: merged.invoices,
-      deletedIds: merged.deletedIds ?? prev.deletedIds,
-      nextQuoteSeq: merged.nextQuoteSeq,
-      nextEstimateSeq: merged.nextEstimateSeq ?? prev.nextEstimateSeq,
-      nextInvoiceSeq: merged.nextInvoiceSeq,
-      googleDrive: {
-        ...prev.googleDrive,
-        lastBackedUpAt: modifiedTime,
-        lastBackupSizeKb: sizeKb,
-      },
-    }));
+  const formatSyncSummary = (stats: MergeStats, sizeKb: number): string => {
+    const parts: string[] = [];
+    if (stats.pulledNewQuotes > 0) parts.push(`${stats.pulledNewQuotes} quote(s)`);
+    if (stats.pulledNewInvoices > 0) parts.push(`${stats.pulledNewInvoices} invoice(s)`);
+    if (stats.pulledUpdatedDocs > 0) parts.push(`${stats.pulledUpdatedDocs} update(s)`);
+    if (stats.removedDeletedDocs > 0) {
+      parts.push(`${stats.removedDeletedDocs} deletion(s)`);
+    }
+    if (parts.length > 0) {
+      return `Synced ${parts.join(', ')} from your other device (${sizeKb} KB).`;
+    }
+    return `All devices are up to date (${sizeKb} KB saved privately in Google Drive).`;
   };
 
   // Google Drive Cloud Backup Actions
@@ -985,21 +1203,17 @@ export default function App() {
       setDriveSession(session);
 
       // Immediately perform a safe 2-way smart merge sync upon connecting
-      const payload = buildBackupPayload(dataRef.current);
-      const result = await smartSyncWithDrive(session.accessToken, payload);
-      applyMergedDrivePayload(result.mergedPayload, result.modifiedTime, result.sizeKb);
-      setCloudStatus('connected');
+      const result = await runSmartDriveSync({
+        allowInteractive: true,
+        markLinked: true,
+      });
 
-      const pulledTotal =
-        result.stats.pulledNewQuotes +
-        result.stats.pulledNewInvoices +
-        result.stats.pulledUpdatedDocs;
       notify(
         'success',
         'Connected & Synced with Google Drive',
-        pulledTotal > 0
-          ? `Merged ${result.stats.pulledNewQuotes} quote(s) & ${result.stats.pulledNewInvoices} invoice(s) from your other device (${result.sizeKb} KB).`
-          : `All quotes, estimates & invoices are safely backed up (${result.sizeKb} KB).`
+        result
+          ? formatSyncSummary(result.stats, result.sizeKb)
+          : 'All quotes, estimates & invoices are safely backed up.'
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to connect Google Drive.';
@@ -1010,43 +1224,35 @@ export default function App() {
   };
 
   const handleDisconnectDrive = () => {
-    revokeGoogleDriveToken(driveSession?.accessToken || null);
+    revokeGoogleDriveToken(driveSessionRef.current?.accessToken || null);
+    clearSavedDriveSession();
     setDriveSession(null);
+    setData((prev) => ({
+      ...prev,
+      googleDrive: {
+        ...prev.googleDrive,
+        isLinked: false,
+      },
+    }));
     setCloudStatus('disconnected');
     setCloudError(null);
     notify('info', 'Disconnected from Google Drive');
-  };
-
-  const ensureValidDriveToken = async (): Promise<string> => {
-    if (driveSession && driveSession.expiresAt > Date.now()) {
-      return driveSession.accessToken;
-    }
-    const clientId = getEffectiveGoogleClientId(data.googleDrive.customClientId);
-    const refreshed = await requestGoogleDriveToken(clientId, '');
-    setDriveSession(refreshed);
-    return refreshed.accessToken;
   };
 
   const handleBackupNow = async () => {
     setCloudStatus('syncing');
     setCloudError(null);
     try {
-      const token = await ensureValidDriveToken();
-      const payload = buildBackupPayload(dataRef.current);
-      const result = await smartSyncWithDrive(token, payload);
-      applyMergedDrivePayload(result.mergedPayload, result.modifiedTime, result.sizeKb);
-      setCloudStatus('connected');
-
-      const pulledTotal =
-        result.stats.pulledNewQuotes +
-        result.stats.pulledNewInvoices +
-        result.stats.pulledUpdatedDocs;
+      const result = await runSmartDriveSync({
+        allowInteractive: true,
+        markLinked: true,
+      });
       notify(
         'success',
         '2-Way Google Drive Sync Complete',
-        pulledTotal > 0
-          ? `Pulled ${result.stats.pulledNewQuotes} new quote(s), ${result.stats.pulledNewInvoices} new invoice(s), and updated ${result.stats.pulledUpdatedDocs} item(s). Nothing overwritten!`
-          : `All devices are up to date (${result.sizeKb} KB saved privately in Google Drive).`
+        result
+          ? formatSyncSummary(result.stats, result.sizeKb)
+          : 'Sync is already running and will finish momentarily.'
       );
     } catch (err) {
       const msg =
@@ -1068,7 +1274,7 @@ export default function App() {
     setCloudStatus('syncing');
     setCloudError(null);
     try {
-      const token = await ensureValidDriveToken();
+      const token = await ensureValidDriveToken({ allowInteractive: true });
       const { payload, modifiedTime } = await downloadDriveBackup(token);
 
       const confirmed = window.confirm(
@@ -1178,17 +1384,26 @@ export default function App() {
   };
 
   const handleResetSampleData = () => {
+    const now = new Date().toISOString();
     setData((prev) => {
       const nonSampleClients = prev.clients.filter((c) => !c.isSample);
       const nonSampleQuotes = prev.quotes.filter((q) => !q.isSample);
       const nonSampleInvoices = prev.invoices.filter((i) => !i.isSample);
+      const nextDeletedIds = { ...(prev.deletedIds || {}) };
+      delete nextDeletedIds['client_sample_1'];
+      delete nextDeletedIds['client_sample_2'];
+      delete nextDeletedIds['quote_sample_1'];
+      delete nextDeletedIds['inv_sample_1'];
 
-      return {
+      const nextData: AppData = {
         ...prev,
-        clients: [...nonSampleClients, ...createSampleClients()],
-        quotes: [...nonSampleQuotes, ...createSampleQuotes(prev.business)],
-        invoices: [...nonSampleInvoices, ...createSampleInvoices(prev.business)],
+        clients: [...nonSampleClients, ...createSampleClients(now)],
+        quotes: [...nonSampleQuotes, ...createSampleQuotes(prev.business, now)],
+        invoices: [...nonSampleInvoices, ...createSampleInvoices(prev.business, now)],
+        deletedIds: nextDeletedIds,
       };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
     });
     notify(
       'success',

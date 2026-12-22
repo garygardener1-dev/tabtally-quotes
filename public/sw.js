@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tabtally-quotes-v13';
+const CACHE_NAME = 'tabtally-quotes-v14';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',

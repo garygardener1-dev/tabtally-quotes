@@ -37,6 +37,47 @@ export interface DriveSession {
   expiresAt: number;
 }
 
+const DRIVE_SESSION_STORAGE_KEY = 'tabtally_drive_session_v1';
+
+export function loadSavedDriveSession(): DriveSession | null {
+  try {
+    const raw = localStorage.getItem(DRIVE_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DriveSession>;
+    if (
+      typeof parsed.accessToken === 'string' &&
+      parsed.accessToken.length > 0 &&
+      typeof parsed.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return {
+        accessToken: parsed.accessToken,
+        expiresAt: parsed.expiresAt,
+      };
+    }
+    localStorage.removeItem(DRIVE_SESSION_STORAGE_KEY);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDriveSession(session: DriveSession | null): void {
+  try {
+    if (!session) {
+      localStorage.removeItem(DRIVE_SESSION_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(DRIVE_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearSavedDriveSession(): void {
+  saveDriveSession(null);
+}
+
 export interface DriveFileMeta {
   id: string;
   name: string;
@@ -358,6 +399,7 @@ export async function smartSyncWithDrive(
         pulledNewQuotes: 0,
         pulledNewInvoices: 0,
         pulledUpdatedDocs: 0,
+        removedDeletedDocs: 0,
         pushedLocalDocs: localPayload.quotes.length + localPayload.invoices.length,
       },
     };

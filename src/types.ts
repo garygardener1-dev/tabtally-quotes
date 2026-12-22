@@ -173,6 +173,7 @@ export interface ServicePreset {
 export interface GoogleDriveSettings {
   customClientId: string;
   autoSync: boolean;
+  isLinked?: boolean;
   lastBackedUpAt: string | null;
   lastBackupSizeKb: number | null;
 }

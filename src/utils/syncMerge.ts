@@ -9,6 +9,7 @@ export interface MergeStats {
   pulledNewQuotes: number;
   pulledNewInvoices: number;
   pulledUpdatedDocs: number;
+  removedDeletedDocs: number;
   pushedLocalDocs: number;
 }
 
@@ -63,6 +64,7 @@ function mergeRecords<T extends TimestampedRecord>(
   merged: T[];
   pulledNew: number;
   pulledUpdated: number;
+  removedByDelete: number;
   localOnly: number;
 } {
   const localMap = new Map<string, T>();
@@ -78,6 +80,7 @@ function mergeRecords<T extends TimestampedRecord>(
   const result: T[] = [];
   let pulledNew = 0;
   let pulledUpdated = 0;
+  let removedByDelete = 0;
   let localOnly = 0;
 
   for (const id of allIds) {
@@ -92,8 +95,11 @@ function mergeRecords<T extends TimestampedRecord>(
       ? toMs(remoteItem.updatedAt || remoteItem.createdAt)
       : 0;
 
-    // Respect intentional deletions only if the deletion happened AFTER the latest edit
+    // Respect intentional deletions if the deletion happened at or after the latest edit
     if (deletedAtMs > 0 && deletedAtMs >= Math.max(localMs, remoteMs)) {
+      if (localItem) {
+        removedByDelete += 1;
+      }
       continue;
     }
 
@@ -120,7 +126,7 @@ function mergeRecords<T extends TimestampedRecord>(
     return bMs - aMs;
   });
 
-  return { merged: result, pulledNew, pulledUpdated, localOnly };
+  return { merged: result, pulledNew, pulledUpdated, removedByDelete, localOnly };
 }
 
 function mergeCatalog(
@@ -225,6 +231,8 @@ export function mergeBackups(
       pulledNewQuotes: quotesMerge.pulledNew,
       pulledNewInvoices: invoicesMerge.pulledNew,
       pulledUpdatedDocs: quotesMerge.pulledUpdated + invoicesMerge.pulledUpdated,
+      removedDeletedDocs:
+        quotesMerge.removedByDelete + invoicesMerge.removedByDelete,
       pushedLocalDocs: quotesMerge.localOnly + invoicesMerge.localOnly,
     },
   };
