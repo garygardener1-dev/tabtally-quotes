@@ -1,7 +1,36 @@
-export type CurrencySymbol = '$' | '£' | '€';
+export type CurrencyCode =
+  | 'CAD'
+  | 'USD'
+  | 'GBP'
+  | 'EUR'
+  | 'AUD'
+  | 'NZD'
+  | 'MXN'
+  | 'CHF'
+  | 'JPY'
+  | 'INR'
+  | 'ZAR';
 
+export interface CurrencyOption {
+  code: CurrencyCode;
+  symbol: string;
+  name: string;
+  decimals: number;
+}
+
+export type QuoteDocType = 'Quote' | 'Estimate';
 export type QuoteStatus = 'Draft' | 'Sent' | 'Approved' | 'Converted';
 export type InvoiceStatus = 'Unpaid' | 'Paid' | 'Overdue';
+
+export interface PhotoAttachment {
+  id: string;
+  base64: string;
+  caption: string;
+  width: number;
+  height: number;
+  sizeKb: number;
+  addedAt: string;
+}
 
 export interface BusinessProfile {
   name: string;
@@ -9,7 +38,7 @@ export interface BusinessProfile {
   phone: string;
   email: string;
   taxNumber: string;
-  currency: CurrencySymbol;
+  currency: CurrencyCode;
   taxLabel: string;
   taxRate: number;
   logoBase64: string | null;
@@ -43,7 +72,8 @@ export interface LineItem {
 
 export interface Quote {
   id: string;
-  number: string; // e.g., QT-1001
+  docType: QuoteDocType; // 'Quote' | 'Estimate'
+  number: string; // e.g., QT-1001 or EST-1001
   clientId?: string;
   clientName: string;
   clientEmail: string;
@@ -53,9 +83,10 @@ export interface Quote {
   validUntil: string; // YYYY-MM-DD
   status: QuoteStatus;
   items: LineItem[];
+  photos: PhotoAttachment[];
   taxLabel: string;
   taxRate: number;
-  currency: CurrencySymbol;
+  currency: CurrencyCode;
   notes: string;
   convertedInvoiceId?: string;
   convertedInvoiceNumber?: string;
@@ -69,6 +100,7 @@ export interface Invoice {
   number: string; // e.g., INV-1001
   sourceQuoteId?: string;
   sourceQuoteNumber?: string;
+  sourceDocType?: QuoteDocType;
   clientId?: string;
   clientName: string;
   clientEmail: string;
@@ -79,9 +111,10 @@ export interface Invoice {
   status: InvoiceStatus;
   paidAt?: string;
   items: LineItem[];
+  photos?: PhotoAttachment[];
   taxLabel: string;
   taxRate: number;
-  currency: CurrencySymbol;
+  currency: CurrencyCode;
   notes: string;
   isSample?: boolean;
   createdAt: string;
@@ -113,6 +146,7 @@ export interface AppData {
   quotes: Quote[];
   invoices: Invoice[];
   nextQuoteSeq: number;
+  nextEstimateSeq: number;
   nextInvoiceSeq: number;
   googleDrive: GoogleDriveSettings;
 }
@@ -126,6 +160,7 @@ export interface BackupPayload {
   quotes: Quote[];
   invoices: Invoice[];
   nextQuoteSeq: number;
+  nextEstimateSeq?: number;
   nextInvoiceSeq: number;
 }
 

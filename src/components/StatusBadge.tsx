@@ -1,5 +1,5 @@
 import { Crown, Sparkles } from 'lucide-react';
-import type { InvoiceStatus, QuoteStatus } from '../types';
+import type { InvoiceStatus, QuoteDocType, QuoteStatus } from '../types';
 
 const QUOTE_STYLES: Record<QuoteStatus, string> = {
   Draft: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -13,6 +13,20 @@ const INVOICE_STYLES: Record<InvoiceStatus, string> = {
   Paid: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Overdue: 'bg-rose-50 text-rose-700 border-rose-200',
 };
+
+export function DocTypeBadge({ docType }: { docType: QuoteDocType }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+        docType === 'Estimate'
+          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+          : 'bg-blue-50 text-blue-700 border-blue-200'
+      }`}
+    >
+      {docType}
+    </span>
+  );
+}
 
 export function QuoteStatusBadge({ status }: { status: QuoteStatus }) {
   return (

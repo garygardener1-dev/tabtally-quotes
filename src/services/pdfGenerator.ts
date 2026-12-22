@@ -1,9 +1,10 @@
-import type { BusinessProfile, Invoice, Quote } from '../types';
+import type { BusinessProfile, Invoice, PhotoAttachment, Quote } from '../types';
 import {
   calculateTotals,
   extractNumericSuffix,
   formatDisplayDate,
   formatMoney,
+  getCurrencyOption,
   getEffectiveInvoiceStatus,
   roundCurrency,
 } from '../utils/calculations';
@@ -21,20 +22,71 @@ function nl2br(value: string): string {
   return escapeHtml(value).replace(/\r?\n/g, '<br />');
 }
 
-interface PdfDocOptions {
+export interface PdfDocOptions {
   kind: 'quote' | 'invoice';
   doc: Quote | Invoice;
   business: BusinessProfile;
   isPro: boolean;
+  includePhotos?: boolean;
 }
 
-function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): string {
+export interface GeneratedPdfArtifact {
+  filename: string;
+  base64Data: string;
+  blob: Blob;
+  docTitle: string;
+}
+
+function buildPhotosHtml(photos: PhotoAttachment[]): string {
+  if (!photos.length) return '';
+  const cells = photos
+    .map(
+      (p) => `
+      <div style="width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; margin-bottom: 12px;">
+        <div style="width: 100%; height: 175px; background: #ffffff; border-radius: 7px; overflow: hidden; display: flex; align-items: center; justify-content: center;">
+          <img src="${p.base64}" alt="${escapeHtml(p.caption || 'Site photo')}" style="max-width: 100%; max-height: 175px; width: auto; height: auto; display: block;" />
+        </div>
+        ${
+          p.caption
+            ? `<div style="margin-top: 6px; font-size: 11.5px; color: #334155; font-weight: 600; line-height: 1.35;">${escapeHtml(
+                p.caption
+              )}</div>`
+            : ''
+        }
+      </div>
+    `
+    )
+    .join('');
+
+  return `
+    <div style="margin-top: 24px;">
+      <div style="font-size: 11px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 10px;">
+        Job Site &amp; Reference Photos (${photos.length})
+      </div>
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between;">
+        ${cells}
+      </div>
+    </div>
+  `;
+}
+
+function buildLetterheadHtml({
+  kind,
+  doc,
+  business,
+  isPro,
+  includePhotos = true,
+}: PdfDocOptions): string {
   const isQuote = kind === 'quote';
-  const title = isQuote ? 'QUOTE' : 'INVOICE';
+  const quoteDoc = isQuote ? (doc as Quote) : null;
+  const docLabel = isQuote ? (quoteDoc?.docType === 'Estimate' ? 'Estimate' : 'Quote') : 'Invoice';
+  const title = docLabel.toUpperCase();
   const totals = calculateTotals(doc.items, doc.taxRate);
+  const currencyOpt = getCurrencyOption(doc.currency);
   const invoiceStatus = !isQuote ? getEffectiveInvoiceStatus(doc as Invoice) : null;
   const dateLabel = isQuote ? 'Valid Until' : 'Due Date';
   const secondaryDate = isQuote ? (doc as Quote).validUntil : (doc as Invoice).dueDate;
+  const photos = includePhotos && Array.isArray(doc.photos) ? doc.photos : [];
 
   const defaultLogoUrl =
     typeof window !== 'undefined'
@@ -62,7 +114,7 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
 
   const businessNameLine = business.logoBase64
     ? `<div style="font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">${escapeHtml(
-        business.name || 'My Cleaning Business'
+        business.name || 'My Service Business'
       )}</div>`
     : '';
 
@@ -116,6 +168,13 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
       </div>
     `;
 
+  const totalLabel =
+    docLabel === 'Estimate'
+      ? 'Estimated Total'
+      : docLabel === 'Quote'
+      ? 'Quoted Total'
+      : 'Total Due';
+
   return `
     <div style="width: 794px; min-height: 1080px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; padding: 48px 50px 42px 50px; display: flex; flex-direction: column; justify-content: space-between;">
       <div>
@@ -147,7 +206,7 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
             </div>
           </div>
 
-          <div style="text-align: right; min-width: 210px;">
+          <div style="text-align: right; min-width: 220px;">
             <div style="font-size: 32px; font-weight: 800; color: #2563eb; letter-spacing: 0.04em; line-height: 1;">
               ${title}
             </div>
@@ -162,9 +221,12 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
               <div><span style="color: #64748b;">${dateLabel}:</span> <strong style="color: #0f172a;">${escapeHtml(
                 formatDisplayDate(secondaryDate)
               )}</strong></div>
+              <div><span style="color: #64748b;">Currency:</span> <strong style="color: #0f172a;">${escapeHtml(
+                currencyOpt.code
+              )}</strong></div>
               ${
                 !isQuote && (doc as Invoice).sourceQuoteNumber
-                  ? `<div><span style="color: #64748b;">From Quote:</span> <strong style="color: #0f172a;">#${escapeHtml(
+                  ? `<div><span style="color: #64748b;">From ${(doc as Invoice).sourceDocType || 'Quote'}:</span> <strong style="color: #0f172a;">#${escapeHtml(
                       (doc as Invoice).sourceQuoteNumber || ''
                     )}</strong></div>`
                   : ''
@@ -195,7 +257,7 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
           </div>
           <div style="flex: 1; border-left: 1px solid #e2e8f0; padding-left: 20px;">
             <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
-              Service Property Address
+              Job / Service Location
             </div>
             <div style="font-size: 13px; color: #334155; line-height: 1.55;">
               ${doc.serviceAddress ? nl2br(doc.serviceAddress) : 'On file'}
@@ -213,10 +275,10 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
               <th style="padding: 11px 10px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 72px;">
                 Qty/Hrs
               </th>
-              <th style="padding: 11px 10px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 115px;">
+              <th style="padding: 11px 10px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 120px;">
                 Unit Price
               </th>
-              <th style="padding: 11px 14px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 120px; border-top-right-radius: 8px;">
+              <th style="padding: 11px 14px; text-align: right; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; width: 125px; border-top-right-radius: 8px;">
                 Amount
               </th>
             </tr>
@@ -227,8 +289,8 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
         </table>
 
         <!-- Totals Box -->
-        <div style="display: flex; justify-content: flex-end; margin-bottom: 30px;">
-          <div style="width: 290px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px;">
+        <div style="display: flex; justify-content: flex-end; margin-bottom: 26px;">
+          <div style="width: 310px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px;">
             <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-bottom: 8px;">
               <span>Subtotal</span>
               <span style="font-family: 'JetBrains Mono', monospace; color: #0f172a; font-weight: 600;">${escapeHtml(
@@ -241,12 +303,12 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
                 formatMoney(totals.taxAmount, doc.currency)
               )}</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 12px; border-top: 2px solid #2563eb;">
-              <span style="font-size: 14px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.04em;">
-                ${isQuote ? 'Estimated Total' : 'Total Due'}
+            <div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid #2563eb; gap: 12px;">
+              <span style="font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.04em;">
+                ${totalLabel}
               </span>
-              <span style="font-size: 19px; font-weight: 800; color: #2563eb; font-family: 'JetBrains Mono', monospace;">
-                ${escapeHtml(formatMoney(totals.total, doc.currency))}
+              <span style="font-size: 18px; font-weight: 800; color: #2563eb; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">
+                ${escapeHtml(formatMoney(totals.total, doc.currency, true))}
               </span>
             </div>
           </div>
@@ -267,6 +329,8 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
         `
             : ''
         }
+
+        ${buildPhotosHtml(photos)}
       </div>
 
       ${watermarkHtml}
@@ -275,9 +339,11 @@ function buildLetterheadHtml({ kind, doc, business, isPro }: PdfDocOptions): str
 }
 
 /**
- * Generates and directly downloads a crisp, branded PDF file (e.g., Quote-1001.pdf or Invoice-1001.pdf).
+ * Renders the document letterhead (including attached job-site photos) to a PDF artifact.
  */
-export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<string> {
+export async function generatePdfArtifact(
+  options: PdfDocOptions
+): Promise<GeneratedPdfArtifact> {
   const container = document.createElement('div');
   container.style.position = 'fixed';
   container.style.left = '-10000px';
@@ -290,12 +356,11 @@ export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<st
   try {
     const target = container.firstElementChild as HTMLElement;
 
-    // Wait briefly for embedded base64 images to decode
     const imgs = Array.from(target.querySelectorAll('img'));
     await Promise.all(
       imgs.map(
         (img) =>
-          img.complete ||
+          (img.complete && img.naturalWidth > 0) ||
           new Promise<void>((res) => {
             img.onload = () => res();
             img.onerror = () => res();
@@ -316,7 +381,7 @@ export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<st
       windowWidth: 794,
     });
 
-    const imgData = canvas.toDataURL('image/jpeg', 0.95);
+    const imgData = canvas.toDataURL('image/jpeg', 0.92);
     const pdf = new jsPDF({
       orientation: 'portrait',
       unit: 'pt',
@@ -342,25 +407,49 @@ export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<st
     }
 
     const suffix = extractNumericSuffix(options.doc.number);
-    const filename =
-      options.kind === 'quote' ? `Quote-${suffix}.pdf` : `Invoice-${suffix}.pdf`;
+    const docTitle =
+      options.kind === 'quote'
+        ? (options.doc as Quote).docType === 'Estimate'
+          ? 'Estimate'
+          : 'Quote'
+        : 'Invoice';
+    const filename = `${docTitle}-${suffix}.pdf`;
 
-    const { isNativeAndroid, shareNativeFile } = await import('./nativeShare');
-    if (isNativeAndroid()) {
-      const dataUri = pdf.output('datauristring');
-      const base64Data = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
-      await shareNativeFile({
-        filename,
-        base64Data,
-        mimeType: 'application/pdf',
-        title: `${options.kind === 'quote' ? 'Quote' : 'Invoice'} #${options.doc.number}`,
-      });
-    } else {
-      pdf.save(filename);
-    }
+    const dataUri = pdf.output('datauristring');
+    const base64Data = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
+    const blob = pdf.output('blob');
 
-    return filename;
+    return { filename, base64Data, blob, docTitle };
   } finally {
     document.body.removeChild(container);
   }
+}
+
+/**
+ * Generates and directly downloads (web) or natively shares/saves (Android) a branded PDF file.
+ */
+export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<string> {
+  const artifact = await generatePdfArtifact(options);
+
+  const { isNativeAndroid, shareNativeFile } = await import('./nativeShare');
+  if (isNativeAndroid()) {
+    await shareNativeFile({
+      filename: artifact.filename,
+      base64Data: artifact.base64Data,
+      mimeType: 'application/pdf',
+      title: `${artifact.docTitle} #${options.doc.number}`,
+    });
+    return artifact.filename;
+  }
+
+  const url = URL.createObjectURL(artifact.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = artifact.filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  return artifact.filename;
 }

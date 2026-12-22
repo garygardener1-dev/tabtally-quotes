@@ -4,77 +4,77 @@ import { addDaysISO, todayISO } from '../utils/calculations';
 export const FREE_DOCUMENT_LIMIT = 3;
 export const PRO_UNLOCK_CODE = 'TABTALLYPRO';
 
-export const CLEANING_SERVICE_PRESETS: ServicePreset[] = [
+export const GENERAL_SERVICE_PRESETS: ServicePreset[] = [
   {
-    id: 'preset_standard',
-    label: 'Standard Home Clean',
-    description: 'Standard Home Clean (up to 3 bed / 2 bath — vacuum, mop, dust, sanitize)',
+    id: 'preset_service_call',
+    label: 'Service Call / Diagnostic',
+    description: 'On-Site Service Call, Diagnostic & System Assessment',
+    defaultQty: 1,
+    defaultPrice: 95,
+    unitLabel: 'call',
+    taxable: true,
+  },
+  {
+    id: 'preset_hourly_labor',
+    label: 'Hourly Labor',
+    description: 'Certified Technician / Specialist Hourly Labor',
+    defaultQty: 2,
+    defaultPrice: 75,
+    unitLabel: 'hrs',
+    taxable: true,
+  },
+  {
+    id: 'preset_install_repair',
+    label: 'Installation / Repair',
+    description: 'Standard Equipment Installation, Repair & Testing',
+    defaultQty: 1,
+    defaultPrice: 185,
+    unitLabel: 'job',
+    taxable: true,
+  },
+  {
+    id: 'preset_materials',
+    label: 'Parts & Materials',
+    description: 'Replacement Parts, Hardware & Job Materials',
+    defaultQty: 1,
+    defaultPrice: 120,
+    unitLabel: 'lot',
+    taxable: true,
+  },
+  {
+    id: 'preset_maintenance',
+    label: 'Preventive Maintenance',
+    description: 'Scheduled Inspection, Tune-Up & Preventive Maintenance',
     defaultQty: 1,
     defaultPrice: 145,
     unitLabel: 'visit',
-    taxable: true,
-  },
-  {
-    id: 'preset_kitchen',
-    label: 'Deep Kitchen Clean',
-    description: 'Deep Kitchen Clean (degrease hood, cabinets, backsplash, sink & counters)',
-    defaultQty: 1,
-    defaultPrice: 95,
-    unitLabel: 'service',
-    taxable: true,
-  },
-  {
-    id: 'preset_oven_fridge',
-    label: 'Oven & Fridge Detail',
-    description: 'Interior Oven & Refrigerator Deep Detail (racks, trays, seals)',
-    defaultQty: 1,
-    defaultPrice: 65,
-    unitLabel: 'add-on',
-    taxable: true,
-  },
-  {
-    id: 'preset_move_out',
-    label: 'Move-Out Clean',
-    description: 'Full Move-Out / Turnover Clean (baseboards, closets, blinds, full sanitize)',
-    defaultQty: 1,
-    defaultPrice: 320,
-    unitLabel: 'unit',
-    taxable: true,
-  },
-  {
-    id: 'preset_hourly',
-    label: 'Hourly Labor',
-    description: 'Hourly Cleaning Technician Labor (eco-friendly supplies included)',
-    defaultQty: 2,
-    defaultPrice: 48,
-    unitLabel: 'hrs',
     taxable: true,
   },
 ];
 
 export const TAX_PRESETS = [
   { label: 'HST', rate: 13, display: 'HST 13%' },
-  { label: 'VAT', rate: 20, display: 'VAT 20%' },
   { label: 'GST', rate: 5, display: 'GST 5%' },
+  { label: 'VAT', rate: 20, display: 'VAT 20%' },
   { label: 'Sales Tax', rate: 8.25, display: 'Sales Tax 8.25%' },
   { label: 'No Tax', rate: 0, display: 'No Tax 0%' },
 ];
 
 export const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
-  name: 'Sparkle & Shine Cleaning Co.',
+  name: 'Apex Field Services',
   address: '412 Maplewood Ave, Suite 2B\nToronto, ON M4W 1A8',
   phone: '(416) 555-0194',
-  email: 'hello@sparkleshineclean.example',
+  email: 'hello@apexfieldservices.example',
   taxNumber: 'HST #84920-1142-RT0001',
-  currency: '$',
+  currency: 'CAD',
   taxLabel: 'HST',
   taxRate: 13,
   logoBase64: null,
   logoMeta: null,
   defaultQuoteNotes:
-    'Quote valid for 14 days. All eco-friendly cleaning supplies and HEPA equipment are included. No payment due until work is completed to your satisfaction.',
+    'Pricing valid for 14 days. All standard workmanship is backed by our 90-day service guarantee. No payment due until work is approved and completed.',
   defaultInvoiceNotes:
-    'Thank you for choosing us! Payment is accepted via e-Transfer, credit card, or cheque. Please include the invoice number in your payment reference.',
+    'Thank you for your business! Payment is accepted via e-Transfer, credit card, or cheque. Please include the invoice number in your payment reference.',
 };
 
 export function createSampleClients(): Client[] {
@@ -109,7 +109,8 @@ export function createSampleQuotes(business: BusinessProfile): Quote[] {
   return [
     {
       id: 'quote_sample_1',
-      number: 'QT-1000',
+      docType: 'Estimate',
+      number: 'EST-1000',
       clientId: 'client_sample_1',
       clientName: 'Claire Henderson',
       clientEmail: 'claire.henderson@example.com',
@@ -124,35 +125,36 @@ export function createSampleQuotes(business: BusinessProfile): Quote[] {
       items: [
         {
           id: 'item_sq_1',
-          description: 'Standard Home Clean (3 bed / 2.5 bath — full floor & surface sanitize)',
-          quantity: 1,
-          unitPrice: 155,
-          taxable: true,
-        },
-        {
-          id: 'item_sq_2',
-          description: 'Deep Kitchen Clean (range hood, cabinet fronts, backsplash)',
+          description: 'On-Site Diagnostic & System Inspection',
           quantity: 1,
           unitPrice: 95,
           taxable: true,
         },
         {
+          id: 'item_sq_2',
+          description: 'Technician Installation & Repair Labor',
+          quantity: 2,
+          unitPrice: 75,
+          taxable: true,
+        },
+        {
           id: 'item_sq_3',
-          description: 'Interior Oven & Fridge Detail (optional add-on)',
+          description: 'Replacement Valve & Hardware Kit (optional upgrade)',
           quantity: 1,
-          unitPrice: 65,
+          unitPrice: 85,
           taxable: true,
         },
         {
           id: 'item_sq_4',
-          description: 'Eco-Friendly Pet-Safe Supply Upgrade (complimentary promo)',
+          description: 'Site Cleanup & Safety Verification (included)',
           quantity: 1,
           unitPrice: 0,
           taxable: false,
         },
       ],
+      photos: [],
       notes:
-        'Sample quote — try unchecking optional items and clicking "Convert Selected to Invoice"! Does not count toward your 3 free documents.',
+        'Sample estimate — try adding site photos, unchecking optional items, emailing the client, or clicking "Convert Selected to Invoice"! Does not count toward your free limit.',
       isSample: true,
       createdAt: now,
       updatedAt: now,
@@ -181,21 +183,22 @@ export function createSampleInvoices(business: BusinessProfile): Invoice[] {
       items: [
         {
           id: 'item_si_1',
-          description: 'After-Hours Commercial Office & Reception Sanitization',
+          description: 'Commercial Equipment Service & Preventive Maintenance',
           quantity: 1,
           unitPrice: 240,
           taxable: true,
         },
         {
           id: 'item_si_2',
-          description: 'Hourly Cleaning Technician Labor (exam room floor detailing)',
+          description: 'On-Site Technician Labor (after-hours calibration)',
           quantity: 2.5,
-          unitPrice: 48,
+          unitPrice: 75,
           taxable: true,
         },
       ],
+      photos: [],
       notes:
-        'Sample invoice — test 1-tap "Mark Paid" or "Download PDF". Sample documents never count against your 3 free documents.',
+        'Sample invoice — test 1-tap "Mark Paid", "Send Email", or "Download PDF". Sample documents never count against your free limit.',
       isSample: true,
       createdAt: now,
       updatedAt: now,
@@ -206,13 +209,14 @@ export function createSampleInvoices(business: BusinessProfile): Invoice[] {
 export function createInitialAppData(): AppData {
   const business = { ...DEFAULT_BUSINESS_PROFILE };
   return {
-    version: 1,
+    version: 2,
     isPro: false,
     business,
     clients: createSampleClients(),
     quotes: createSampleQuotes(business),
     invoices: createSampleInvoices(business),
     nextQuoteSeq: 1001,
+    nextEstimateSeq: 1001,
     nextInvoiceSeq: 1001,
     googleDrive: {
       customClientId: '',

@@ -1,4 +1,41 @@
-import type { CurrencySymbol, Invoice, InvoiceStatus, LineItem } from '../types';
+import type {
+  CurrencyCode,
+  CurrencyOption,
+  Invoice,
+  InvoiceStatus,
+  LineItem,
+} from '../types';
+
+export const CURRENCIES: CurrencyOption[] = [
+  { code: 'CAD', symbol: 'CA$', name: 'Canadian Dollar', decimals: 2 },
+  { code: 'USD', symbol: '$', name: 'US Dollar', decimals: 2 },
+  { code: 'GBP', symbol: '£', name: 'British Pound', decimals: 2 },
+  { code: 'EUR', symbol: '€', name: 'Euro', decimals: 2 },
+  { code: 'AUD', symbol: 'A$', name: 'Australian Dollar', decimals: 2 },
+  { code: 'NZD', symbol: 'NZ$', name: 'New Zealand Dollar', decimals: 2 },
+  { code: 'MXN', symbol: 'MX$', name: 'Mexican Peso', decimals: 2 },
+  { code: 'CHF', symbol: 'CHF ', name: 'Swiss Franc', decimals: 2 },
+  { code: 'JPY', symbol: '¥', name: 'Japanese Yen', decimals: 0 },
+  { code: 'INR', symbol: '₹', name: 'Indian Rupee', decimals: 2 },
+  { code: 'ZAR', symbol: 'R', name: 'South African Rand', decimals: 2 },
+];
+
+export function normalizeCurrencyCode(raw: unknown): CurrencyCode {
+  if (typeof raw !== 'string') return 'CAD';
+  const trimmed = raw.trim().toUpperCase();
+  const matched = CURRENCIES.find((c) => c.code === trimmed);
+  if (matched) return matched.code;
+  // Backwards compatibility for legacy symbol-only values stored in localStorage
+  if (raw === '$') return 'CAD';
+  if (raw === '£') return 'GBP';
+  if (raw === '€') return 'EUR';
+  return 'CAD';
+}
+
+export function getCurrencyOption(code: CurrencyCode | string): CurrencyOption {
+  const normalized = normalizeCurrencyCode(code);
+  return CURRENCIES.find((c) => c.code === normalized) || CURRENCIES[0];
+}
 
 export interface DocumentTotals {
   subtotal: number;
@@ -34,14 +71,20 @@ export function roundCurrency(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-export function formatMoney(amount: number, currency: CurrencySymbol = '$'): string {
+export function formatMoney(
+  amount: number,
+  currency: CurrencyCode | string = 'CAD',
+  showCode = false
+): string {
+  const opt = getCurrencyOption(currency);
   const safe = Number.isFinite(amount) ? amount : 0;
   const abs = Math.abs(safe);
   const formatted = abs.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: opt.decimals,
+    maximumFractionDigits: opt.decimals,
   });
-  return safe < 0 ? `-${currency}${formatted}` : `${currency}${formatted}`;
+  const base = safe < 0 ? `-${opt.symbol}${formatted}` : `${opt.symbol}${formatted}`;
+  return showCode ? `${base} ${opt.code}` : base;
 }
 
 export function todayISO(): string {

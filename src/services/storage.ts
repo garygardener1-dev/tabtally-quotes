@@ -1,7 +1,63 @@
-import type { AppData, BackupPayload } from '../types';
+import type { AppData, BackupPayload, Invoice, Quote } from '../types';
 import { createInitialAppData, DEFAULT_BUSINESS_PROFILE } from '../data/sampleData';
+import { normalizeCurrencyCode } from '../utils/calculations';
 
 export const STORAGE_KEY = 'tabtally_quotes_app_v1';
+
+function migrateQuote(raw: Partial<Quote>): Quote {
+  return {
+    id: raw.id || 'quote_migrated',
+    docType: raw.docType === 'Estimate' ? 'Estimate' : 'Quote',
+    number: raw.number || 'QT-1000',
+    clientId: raw.clientId,
+    clientName: raw.clientName || 'Client',
+    clientEmail: raw.clientEmail || '',
+    clientPhone: raw.clientPhone || '',
+    serviceAddress: raw.serviceAddress || '',
+    issueDate: raw.issueDate || '',
+    validUntil: raw.validUntil || '',
+    status: raw.status || 'Draft',
+    items: Array.isArray(raw.items) ? raw.items : [],
+    photos: Array.isArray(raw.photos) ? raw.photos : [],
+    taxLabel: raw.taxLabel ?? 'HST',
+    taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
+    currency: normalizeCurrencyCode(raw.currency),
+    notes: raw.notes || '',
+    convertedInvoiceId: raw.convertedInvoiceId,
+    convertedInvoiceNumber: raw.convertedInvoiceNumber,
+    isSample: Boolean(raw.isSample),
+    createdAt: raw.createdAt || new Date().toISOString(),
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
+
+function migrateInvoice(raw: Partial<Invoice>): Invoice {
+  return {
+    id: raw.id || 'inv_migrated',
+    number: raw.number || 'INV-1000',
+    sourceQuoteId: raw.sourceQuoteId,
+    sourceQuoteNumber: raw.sourceQuoteNumber,
+    sourceDocType: raw.sourceDocType === 'Estimate' ? 'Estimate' : raw.sourceDocType === 'Quote' ? 'Quote' : undefined,
+    clientId: raw.clientId,
+    clientName: raw.clientName || 'Client',
+    clientEmail: raw.clientEmail || '',
+    clientPhone: raw.clientPhone || '',
+    serviceAddress: raw.serviceAddress || '',
+    issueDate: raw.issueDate || '',
+    dueDate: raw.dueDate || '',
+    status: raw.status || 'Unpaid',
+    paidAt: raw.paidAt,
+    items: Array.isArray(raw.items) ? raw.items : [],
+    photos: Array.isArray(raw.photos) ? raw.photos : [],
+    taxLabel: raw.taxLabel ?? 'HST',
+    taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
+    currency: normalizeCurrencyCode(raw.currency),
+    notes: raw.notes || '',
+    isSample: Boolean(raw.isSample),
+    createdAt: raw.createdAt || new Date().toISOString(),
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
 
 export function loadAppData(): AppData {
   try {
@@ -15,19 +71,28 @@ export function loadAppData(): AppData {
     const fallback = createInitialAppData();
 
     return {
-      version: 1,
+      version: 2,
       isPro: Boolean(parsed.isPro),
       business: {
         ...DEFAULT_BUSINESS_PROFILE,
         ...(parsed.business || {}),
+        currency: normalizeCurrencyCode(parsed.business?.currency),
       },
       clients: Array.isArray(parsed.clients) ? parsed.clients : fallback.clients,
-      quotes: Array.isArray(parsed.quotes) ? parsed.quotes : fallback.quotes,
-      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : fallback.invoices,
+      quotes: Array.isArray(parsed.quotes)
+        ? parsed.quotes.map((q) => migrateQuote(q))
+        : fallback.quotes,
+      invoices: Array.isArray(parsed.invoices)
+        ? parsed.invoices.map((i) => migrateInvoice(i))
+        : fallback.invoices,
       nextQuoteSeq:
         typeof parsed.nextQuoteSeq === 'number' && parsed.nextQuoteSeq >= 1000
           ? parsed.nextQuoteSeq
           : fallback.nextQuoteSeq,
+      nextEstimateSeq:
+        typeof parsed.nextEstimateSeq === 'number' && parsed.nextEstimateSeq >= 1000
+          ? parsed.nextEstimateSeq
+          : fallback.nextEstimateSeq,
       nextInvoiceSeq:
         typeof parsed.nextInvoiceSeq === 'number' && parsed.nextInvoiceSeq >= 1000
           ? parsed.nextInvoiceSeq
@@ -55,13 +120,14 @@ export function saveAppData(data: AppData): void {
 export function buildBackupPayload(data: AppData): BackupPayload {
   return {
     app: 'tabtally-quotes',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     business: data.business,
     clients: data.clients,
     quotes: data.quotes,
     invoices: data.invoices,
     nextQuoteSeq: data.nextQuoteSeq,
+    nextEstimateSeq: data.nextEstimateSeq,
     nextInvoiceSeq: data.nextInvoiceSeq,
   };
 }
@@ -84,23 +150,30 @@ export function validateBackupPayload(input: unknown): BackupPayload {
     throw new Error('Invalid backup file: missing business settings.');
   }
 
+  const biz = obj.business as Partial<AppData['business']>;
+
   return {
     app: 'tabtally-quotes',
-    version: typeof obj.version === 'number' ? obj.version : 1,
+    version: typeof obj.version === 'number' ? obj.version : 2,
     exportedAt:
       typeof obj.exportedAt === 'string'
         ? obj.exportedAt
         : new Date().toISOString(),
     business: {
       ...DEFAULT_BUSINESS_PROFILE,
-      ...(obj.business as Partial<AppData['business']>),
+      ...biz,
+      currency: normalizeCurrencyCode(biz.currency),
     },
     clients: Array.isArray(obj.clients) ? (obj.clients as AppData['clients']) : [],
-    quotes: obj.quotes as AppData['quotes'],
-    invoices: obj.invoices as AppData['invoices'],
+    quotes: (obj.quotes as Partial<Quote>[]).map((q) => migrateQuote(q)),
+    invoices: (obj.invoices as Partial<Invoice>[]).map((i) => migrateInvoice(i)),
     nextQuoteSeq:
       typeof obj.nextQuoteSeq === 'number' && obj.nextQuoteSeq >= 1000
         ? obj.nextQuoteSeq
+        : 1001,
+    nextEstimateSeq:
+      typeof obj.nextEstimateSeq === 'number' && obj.nextEstimateSeq >= 1000
+        ? obj.nextEstimateSeq
         : 1001,
     nextInvoiceSeq:
       typeof obj.nextInvoiceSeq === 'number' && obj.nextInvoiceSeq >= 1000

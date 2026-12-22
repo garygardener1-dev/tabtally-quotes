@@ -1,7 +1,7 @@
 {
   "name": "TabTally Quote & Invoice",
   "short_name": "TabTally Quotes",
-  "description": "Offline-first quoting and invoicing PWA for residential & commercial cleaners and small service businesses, with direct PDF download and Google Drive cloud backup.",
+  "description": "Offline-first quotes, estimates, and invoices app for contractors, service technicians, freelancers, and small businesses — with multi-currency support, site photos, direct email, PDF download, and Google Drive backup.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

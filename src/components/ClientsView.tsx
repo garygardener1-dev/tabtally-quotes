@@ -97,7 +97,7 @@ export function ClientsView({
             Clients
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Reusable directory of residential &amp; commercial accounts — auto-saved from quotes
+            Reusable directory of client &amp; customer accounts — auto-saved from quotes &amp; estimates
           </p>
         </div>
 

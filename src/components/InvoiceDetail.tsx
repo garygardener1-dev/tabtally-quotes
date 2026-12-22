@@ -2,19 +2,22 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
+  Camera,
   CheckCircle2,
   Clock,
   Download,
   FileText,
+  Globe,
   Loader2,
   Mail,
   MapPin,
   Phone,
   Trash2,
 } from 'lucide-react';
-import type { Invoice } from '../types';
+import type { CurrencyCode, Invoice } from '../types';
 import {
   calculateTotals,
+  CURRENCIES,
   formatDisplayDate,
   formatMoney,
   formatTimestamp,
@@ -30,6 +33,7 @@ interface InvoiceDetailProps {
   onUpdateInvoice: (invoice: Invoice) => void;
   onDelete: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
+  onOpenEmail: (invoice: Invoice) => void;
   onViewSourceQuote?: (quoteId: string) => void;
 }
 
@@ -40,6 +44,7 @@ export function InvoiceDetail({
   onUpdateInvoice,
   onDelete,
   onDownloadPdf,
+  onOpenEmail,
   onViewSourceQuote,
 }: InvoiceDetailProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -49,6 +54,7 @@ export function InvoiceDetail({
   const effectiveStatus = getEffectiveInvoiceStatus(invoice);
   const isPaid = effectiveStatus === 'Paid';
   const totals = calculateTotals(invoice.items, invoice.taxRate);
+  const photos = Array.isArray(invoice.photos) ? invoice.photos : [];
 
   const handleDownloadPdf = async () => {
     setIsGeneratingPdf(true);
@@ -63,6 +69,14 @@ export function InvoiceDetail({
     onUpdateInvoice({
       ...invoice,
       dueDate: newDueDate,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleCurrencyChange = (newCurrency: CurrencyCode) => {
+    onUpdateInvoice({
+      ...invoice,
+      currency: newCurrency,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -97,6 +111,9 @@ export function InvoiceDetail({
                 #{invoice.number}
               </h1>
               <InvoiceStatusBadge status={effectiveStatus} />
+              <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+                {invoice.currency}
+              </span>
               {invoice.isSample && <SampleBadge />}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -110,6 +127,16 @@ export function InvoiceDetail({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="invoice-send-email-btn"
+            onClick={() => onOpenEmail(invoice)}
+            className="btn-primary px-4 py-2.5"
+          >
+            <Mail className="h-4 w-4" />
+            Send Email
+          </button>
+
           <button
             type="button"
             id="invoice-toggle-paid-btn"
@@ -128,7 +155,7 @@ export function InvoiceDetail({
             ) : (
               <>
                 <CheckCircle2 className="h-4 w-4" />
-                Mark as Paid
+                Mark Paid
               </>
             )}
           </button>
@@ -138,7 +165,7 @@ export function InvoiceDetail({
             id="invoice-download-pdf-btn"
             onClick={handleDownloadPdf}
             disabled={isGeneratingPdf}
-            className="btn-primary px-4 py-2.5"
+            className="btn-secondary px-4 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
           >
             {isGeneratingPdf ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -160,13 +187,13 @@ export function InvoiceDetail({
         </div>
       </div>
 
-      {/* Source Quote Link */}
+      {/* Source Quote/Estimate Link */}
       {invoice.sourceQuoteNumber && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-xs text-slate-600">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-blue-600" />
             <span>
-              Converted from Quote{' '}
+              Converted from {invoice.sourceDocType || 'Quote'}{' '}
               <strong className="font-mono text-slate-900">
                 #{invoice.sourceQuoteNumber}
               </strong>
@@ -178,7 +205,7 @@ export function InvoiceDetail({
               onClick={() => onViewSourceQuote(invoice.sourceQuoteId!)}
               className="font-semibold text-blue-700 hover:underline"
             >
-              View Original Quote &rarr;
+              View Original {invoice.sourceDocType || 'Quote'} &rarr;
             </button>
           )}
         </div>
@@ -186,7 +213,7 @@ export function InvoiceDetail({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="lg:col-span-2 space-y-6">
-          {/* Client Info */}
+          {/* Client Info + Due Date & Currency */}
           <section className="card-surface p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-1.5">
@@ -218,21 +245,47 @@ export function InvoiceDetail({
                 )}
               </div>
 
-              <div className="w-full sm:w-44">
-                <label
-                  htmlFor="invoice-due-date-input"
-                  className="label-text flex items-center gap-1"
-                >
-                  <Calendar className="h-3 w-3 text-blue-600" />
-                  Due Date
-                </label>
-                <input
-                  id="invoice-due-date-input"
-                  type="date"
-                  value={invoice.dueDate}
-                  onChange={(e) => handleDueDateChange(e.target.value)}
-                  className="input-field py-2 text-xs"
-                />
+              <div className="grid grid-cols-2 sm:grid-cols-1 gap-3 w-full sm:w-48">
+                <div>
+                  <label
+                    htmlFor="invoice-due-date-input"
+                    className="label-text flex items-center gap-1"
+                  >
+                    <Calendar className="h-3 w-3 text-blue-600" />
+                    Due Date
+                  </label>
+                  <input
+                    id="invoice-due-date-input"
+                    type="date"
+                    value={invoice.dueDate}
+                    onChange={(e) => handleDueDateChange(e.target.value)}
+                    className="input-field py-2 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="invoice-currency-select"
+                    className="label-text flex items-center gap-1"
+                  >
+                    <Globe className="h-3 w-3 text-blue-600" />
+                    Currency
+                  </label>
+                  <select
+                    id="invoice-currency-select"
+                    value={invoice.currency}
+                    onChange={(e) =>
+                      handleCurrencyChange(e.target.value as CurrencyCode)
+                    }
+                    className="input-field py-2 text-xs font-semibold"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} ({c.symbol.trim()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
           </section>
@@ -241,7 +294,7 @@ export function InvoiceDetail({
           <section className="card-surface overflow-hidden">
             <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-3.5">
               <h2 className="text-sm font-bold text-slate-900">
-                Invoiced Services ({invoice.items.length})
+                Invoiced Items ({invoice.items.length})
               </h2>
             </div>
             <div className="divide-y divide-slate-200">
@@ -277,6 +330,39 @@ export function InvoiceDetail({
             </div>
           </section>
 
+          {/* Attached Site Photos (if copied from Quote/Estimate) */}
+          {photos.length > 0 && (
+            <section className="card-surface p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Camera className="h-4 w-4 text-blue-600" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Attached Site Photos ({photos.length})
+                </h3>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {photos.map((photo, idx) => (
+                  <div
+                    key={photo.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-2"
+                  >
+                    <div className="h-28 w-full overflow-hidden rounded-lg bg-white flex items-center justify-center">
+                      <img
+                        src={photo.base64}
+                        alt={photo.caption || `Site photo ${idx + 1}`}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                    {photo.caption && (
+                      <p className="mt-1.5 text-[11px] font-medium text-slate-700 line-clamp-2">
+                        {photo.caption}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Editable Payment Notes */}
           <section className="card-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -304,7 +390,7 @@ export function InvoiceDetail({
         <aside className="card-surface p-5 sm:p-6 space-y-4 lg:sticky lg:top-24">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Invoice Summary
+              Invoice Summary ({invoice.currency})
             </span>
             <InvoiceStatusBadge status={effectiveStatus} />
           </div>
@@ -324,16 +410,16 @@ export function InvoiceDetail({
                 {formatMoney(totals.taxAmount, invoice.currency)}
               </span>
             </div>
-            <div className="flex items-center justify-between border-t-2 border-blue-600/20 pt-3">
+            <div className="flex items-center justify-between border-t-2 border-blue-600/20 pt-3 gap-2">
               <span className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
                 {isPaid ? 'Total Paid' : 'Balance Due'}
               </span>
               <span
-                className={`font-mono text-2xl font-extrabold ${
+                className={`font-mono text-xl sm:text-2xl font-extrabold whitespace-nowrap ${
                   isPaid ? 'text-emerald-700' : 'text-blue-700'
                 }`}
               >
-                {formatMoney(totals.total, invoice.currency)}
+                {formatMoney(totals.total, invoice.currency, true)}
               </span>
             </div>
           </div>
@@ -341,11 +427,20 @@ export function InvoiceDetail({
           <div className="pt-2 space-y-2.5">
             <button
               type="button"
+              onClick={() => onOpenEmail(invoice)}
+              className="w-full btn-primary py-3"
+            >
+              <Mail className="h-4 w-4" />
+              Send by Email
+            </button>
+
+            <button
+              type="button"
               onClick={() => onTogglePaid(invoice.id)}
               className={
                 isPaid
                   ? 'w-full btn-secondary py-3'
-                  : 'w-full btn-emerald py-3.5 text-base'
+                  : 'w-full btn-emerald py-3'
               }
             >
               {isPaid ? (
@@ -365,12 +460,12 @@ export function InvoiceDetail({
               type="button"
               onClick={handleDownloadPdf}
               disabled={isGeneratingPdf}
-              className="w-full btn-primary py-3"
+              className="w-full btn-secondary py-3"
             >
               {isGeneratingPdf ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Download className="h-4 w-4" />
+                <Download className="h-4 w-4 text-blue-600" />
               )}
               Download PDF
             </button>

@@ -10,6 +10,7 @@ import type {
   LineItem,
   NavTab,
   Quote,
+  QuoteDocType,
   QuoteStatus,
   ToastItem,
 } from './types';
@@ -37,6 +38,7 @@ import {
   type DriveSession,
 } from './services/googleDrive';
 import { generateAndDownloadPdf } from './services/pdfGenerator';
+import type { EmailSendResult } from './services/emailService';
 import { generateId, todayISO } from './utils/calculations';
 import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -49,6 +51,7 @@ import { ClientsView } from './components/ClientsView';
 import { SettingsView } from './components/SettingsView';
 import { UpgradeModal } from './components/UpgradeModal';
 import { InstallModal } from './components/InstallModal';
+import { SendEmailModal } from './components/SendEmailModal';
 import { ToastContainer } from './components/ToastContainer';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -58,7 +61,12 @@ interface BeforeInstallPromptEvent extends Event {
 
 type ScreenView =
   | { type: 'list' }
-  | { type: 'quote-builder'; quote: Quote | null; initialClient?: Client | null }
+  | {
+      type: 'quote-builder';
+      quote: Quote | null;
+      initialDocType?: QuoteDocType;
+      initialClient?: Client | null;
+    }
   | { type: 'quote-detail'; quoteId: string }
   | { type: 'invoice-detail'; invoiceId: string };
 
@@ -73,6 +81,11 @@ export default function App() {
     reason?: string;
   }>({ open: false });
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [emailModal, setEmailModal] = useState<{
+    open: boolean;
+    kind: 'quote' | 'invoice';
+    doc: Quote | Invoice | null;
+  }>({ open: false, kind: 'quote', doc: null });
 
   // PWA Install State
   const [deferredPrompt, setDeferredPrompt] =
@@ -249,7 +262,7 @@ export default function App() {
     notify(
       'success',
       'Welcome to TabTally Pro!',
-      'Unlimited quotes & invoices, logo branding, Google Drive sync, and clean PDFs are unlocked.'
+      'Unlimited quotes, estimates & invoices, logo branding, Google Drive sync, and clean PDFs are unlocked.'
     );
   }, [notify]);
 
@@ -275,10 +288,20 @@ export default function App() {
     [data.isPro, usedDocs, openUpgrade]
   );
 
-  const handleStartNewQuote = (initialClient?: Client | null) => {
-    if (!ensureCanCreateDocument('create unlimited quotes & invoices')) return;
+  const handleStartNewQuote = (
+    docType: QuoteDocType = 'Quote',
+    initialClient?: Client | null
+  ) => {
+    if (!ensureCanCreateDocument('create unlimited quotes, estimates & invoices')) {
+      return;
+    }
     setActiveTab('quotes');
-    setScreen({ type: 'quote-builder', quote: null, initialClient });
+    setScreen({
+      type: 'quote-builder',
+      quote: null,
+      initialDocType: docType,
+      initialClient,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -287,7 +310,6 @@ export default function App() {
     let savedQuote = quote;
 
     setData((prev) => {
-      // Auto-save / update client directory
       const existingClient = prev.clients.find(
         (c) =>
           (quote.clientId && c.id === quote.clientId) ||
@@ -335,18 +357,26 @@ export default function App() {
         ...prev,
         clients: nextClients,
         quotes: nextQuotes,
-        nextQuoteSeq: isNew ? prev.nextQuoteSeq + 1 : prev.nextQuoteSeq,
+        nextQuoteSeq:
+          isNew && savedQuote.docType !== 'Estimate'
+            ? prev.nextQuoteSeq + 1
+            : prev.nextQuoteSeq,
+        nextEstimateSeq:
+          isNew && savedQuote.docType === 'Estimate'
+            ? prev.nextEstimateSeq + 1
+            : prev.nextEstimateSeq,
       };
 
       scheduleSilentAutoBackup(nextData);
       return nextData;
     });
 
+    const label = savedQuote.docType === 'Estimate' ? 'Estimate' : 'Quote';
     setActiveTab('quotes');
     setScreen({ type: 'quote-detail', quoteId: savedQuote.id });
     notify(
       'success',
-      isNew ? `Quote #${savedQuote.number} created` : `Quote #${savedQuote.number} updated`,
+      isNew ? `${label} #${savedQuote.number} created` : `${label} #${savedQuote.number} updated`,
       'Saved locally and client details synced to directory.'
     );
   };
@@ -367,7 +397,8 @@ export default function App() {
   const handleDeleteQuote = (quoteId: string) => {
     const target = data.quotes.find((q) => q.id === quoteId);
     if (!target) return;
-    if (!window.confirm(`Delete Quote #${target.number}? This cannot be undone.`)) {
+    const label = target.docType === 'Estimate' ? 'Estimate' : 'Quote';
+    if (!window.confirm(`Delete ${label} #${target.number}? This cannot be undone.`)) {
       return;
     }
     setData((prev) => {
@@ -379,15 +410,18 @@ export default function App() {
       return nextData;
     });
     setScreen({ type: 'list' });
-    notify('info', `Quote #${target.number} deleted`);
+    notify('info', `${label} #${target.number} deleted`);
   };
 
   const handleConvertQuoteToInvoice = (
     quote: Quote,
     selectedItems: LineItem[],
-    dueDate: string
+    dueDate: string,
+    carryPhotos: boolean
   ) => {
-    if (!ensureCanCreateDocument('convert quotes into unlimited invoices')) return;
+    if (!ensureCanCreateDocument('convert quotes & estimates into unlimited invoices')) {
+      return;
+    }
 
     const now = new Date().toISOString();
     const invoiceNumber = `INV-${data.nextInvoiceSeq}`;
@@ -396,6 +430,7 @@ export default function App() {
       number: invoiceNumber,
       sourceQuoteId: quote.id,
       sourceQuoteNumber: quote.number,
+      sourceDocType: quote.docType || 'Quote',
       clientId: quote.clientId,
       clientName: quote.clientName,
       clientEmail: quote.clientEmail,
@@ -405,6 +440,7 @@ export default function App() {
       dueDate,
       status: 'Unpaid',
       items: selectedItems.map((it) => ({ ...it, id: generateId('inv_item') })),
+      photos: carryPhotos && Array.isArray(quote.photos) ? quote.photos : [],
       taxLabel: quote.taxLabel,
       taxRate: quote.taxRate,
       currency: quote.currency,
@@ -440,7 +476,7 @@ export default function App() {
     notify(
       'success',
       `Invoice #${newInvoice.number} created`,
-      `Converted ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'} from Quote #${quote.number}.`
+      `Converted ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'} from ${quote.docType || 'Quote'} #${quote.number}.`
     );
   };
 
@@ -578,6 +614,33 @@ export default function App() {
     }
   };
 
+  // Direct Email Send Handler
+  const handleEmailSent = (result: EmailSendResult, shouldMarkSent: boolean) => {
+    if (shouldMarkSent && emailModal.kind === 'quote' && emailModal.doc) {
+      handleQuoteStatusChange(emailModal.doc.id, 'Sent');
+    }
+
+    if (result.mode === 'native-android') {
+      notify(
+        'success',
+        'Opened Email App',
+        result.filename
+          ? `${result.filename} was attached automatically.`
+          : 'Email draft opened in your email app.'
+      );
+    } else if (result.mode === 'web-share') {
+      notify('success', 'Shared PDF', `${result.filename} shared cleanly.`);
+    } else {
+      notify(
+        'success',
+        'Opened Email Draft',
+        result.filename
+          ? `Downloaded ${result.filename} — attach it in your email app and hit Send.`
+          : 'Your default email app was opened with the details pre-filled.'
+      );
+    }
+  };
+
   // Google Drive Cloud Backup Actions
   const handleConnectDrive = async () => {
     const clientId = getEffectiveGoogleClientId(data.googleDrive.customClientId);
@@ -665,8 +728,8 @@ export default function App() {
 
       const confirmed = window.confirm(
         `Restore backup from ${new Date(modifiedTime).toLocaleString()}?\n\n` +
-          `Contains: ${payload.quotes.length} quote(s), ${payload.invoices.length} invoice(s), and ${payload.clients.length} client(s).\n\n` +
-          `This will replace your current local quotes, invoices, clients, and business settings.`
+          `Contains: ${payload.quotes.length} quote/estimate(s), ${payload.invoices.length} invoice(s), and ${payload.clients.length} client(s).\n\n` +
+          `This will replace your current local data.`
       );
 
       if (!confirmed) {
@@ -681,6 +744,7 @@ export default function App() {
         quotes: payload.quotes,
         invoices: payload.invoices,
         nextQuoteSeq: payload.nextQuoteSeq,
+        nextEstimateSeq: payload.nextEstimateSeq ?? prev.nextEstimateSeq,
         nextInvoiceSeq: payload.nextInvoiceSeq,
         googleDrive: {
           ...prev.googleDrive,
@@ -692,7 +756,7 @@ export default function App() {
       notify(
         'success',
         'Restored from Google Drive',
-        `Loaded ${payload.quotes.length} quotes, ${payload.invoices.length} invoices, and ${payload.clients.length} clients.`
+        `Loaded ${payload.quotes.length} quotes/estimates, ${payload.invoices.length} invoices, and ${payload.clients.length} clients.`
       );
     } catch (err) {
       const msg =
@@ -736,7 +800,7 @@ export default function App() {
 
       const confirmed = window.confirm(
         `Import backup from "${file.name}"?\n\n` +
-          `Contains: ${payload.quotes.length} quote(s), ${payload.invoices.length} invoice(s), and ${payload.clients.length} client(s).\n\n` +
+          `Contains: ${payload.quotes.length} quote/estimate(s), ${payload.invoices.length} invoice(s), and ${payload.clients.length} client(s).\n\n` +
           `This will replace your current local data.`
       );
       if (!confirmed) return;
@@ -748,13 +812,14 @@ export default function App() {
         quotes: payload.quotes,
         invoices: payload.invoices,
         nextQuoteSeq: payload.nextQuoteSeq,
+        nextEstimateSeq: payload.nextEstimateSeq ?? prev.nextEstimateSeq,
         nextInvoiceSeq: payload.nextInvoiceSeq,
       }));
       setScreen({ type: 'list' });
       notify(
         'success',
         'Backup Imported',
-        `Restored ${payload.quotes.length} quotes and ${payload.invoices.length} invoices.`
+        `Restored ${payload.quotes.length} quotes/estimates and ${payload.invoices.length} invoices.`
       );
     } catch (err) {
       notify(
@@ -765,7 +830,6 @@ export default function App() {
     }
   };
 
-  // Reset Sample Data (preserves user-created docs & Pro status, refreshes realistic samples)
   const handleResetSampleData = () => {
     setData((prev) => {
       const nonSampleClients = prev.clients.filter((c) => !c.isSample);
@@ -782,7 +846,7 @@ export default function App() {
     notify(
       'success',
       'Sample Data Restored',
-      '1 sample quote and 1 sample invoice are ready to explore (never count against your 3 free documents).'
+      '1 sample estimate and 1 sample invoice are ready to explore (never count against your free limit).'
     );
   };
 
@@ -810,7 +874,6 @@ export default function App() {
     }, 80);
   };
 
-  // Resolve current detail records
   const activeQuote =
     screen.type === 'quote-detail'
       ? data.quotes.find((q) => q.id === screen.quoteId) || null
@@ -841,7 +904,7 @@ export default function App() {
         <div className="bg-slate-800 text-slate-100 text-xs font-medium py-2 px-4 text-center flex items-center justify-center gap-2">
           <WifiOff className="h-3.5 w-3.5 text-blue-400" />
           <span>
-            Offline Mode — All quotes, invoices, and PDF downloads continue working from your device cache.
+            Offline Mode — All quotes, estimates, invoices, and PDF downloads continue working from your device cache.
           </span>
         </div>
       )}
@@ -850,10 +913,12 @@ export default function App() {
         {screen.type === 'quote-builder' ? (
           <QuoteBuilder
             existingQuote={screen.quote}
+            initialDocType={screen.initialDocType}
             initialClient={screen.initialClient}
             clients={data.clients}
             business={data.business}
             nextQuoteNumber={`QT-${data.nextQuoteSeq}`}
+            nextEstimateNumber={`EST-${data.nextEstimateSeq}`}
             onSave={handleSaveQuote}
             onCancel={() => setScreen({ type: 'list' })}
           />
@@ -866,6 +931,9 @@ export default function App() {
             onDelete={handleDeleteQuote}
             onStatusChange={handleQuoteStatusChange}
             onDownloadPdf={handleDownloadQuotePdf}
+            onOpenEmail={(q) =>
+              setEmailModal({ open: true, kind: 'quote', doc: q })
+            }
             onConvertToInvoice={handleConvertQuoteToInvoice}
             onViewLinkedInvoice={(invId) => {
               setActiveTab('invoices');
@@ -880,6 +948,9 @@ export default function App() {
             onUpdateInvoice={handleUpdateInvoice}
             onDelete={handleDeleteInvoice}
             onDownloadPdf={handleDownloadInvoicePdf}
+            onOpenEmail={(inv) =>
+              setEmailModal({ open: true, kind: 'invoice', doc: inv })
+            }
             onViewSourceQuote={(qId) => {
               setActiveTab('quotes');
               setScreen({ type: 'quote-detail', quoteId: qId });
@@ -891,9 +962,12 @@ export default function App() {
             currency={data.business.currency}
             isPro={data.isPro}
             usedDocs={usedDocs}
-            onCreateNew={() => handleStartNewQuote()}
+            onCreateNew={(docType) => handleStartNewQuote(docType)}
             onOpenQuote={(q) => setScreen({ type: 'quote-detail', quoteId: q.id })}
             onDownloadPdf={handleDownloadQuotePdf}
+            onOpenEmail={(q) =>
+              setEmailModal({ open: true, kind: 'quote', doc: q })
+            }
             onOpenUpgrade={openUpgrade}
           />
         ) : activeTab === 'invoices' ? (
@@ -905,6 +979,9 @@ export default function App() {
             }
             onTogglePaid={handleToggleInvoicePaid}
             onDownloadPdf={handleDownloadInvoicePdf}
+            onOpenEmail={(inv) =>
+              setEmailModal({ open: true, kind: 'invoice', doc: inv })
+            }
             onGoToQuotes={() => handleSelectTab('quotes')}
           />
         ) : activeTab === 'clients' ? (
@@ -914,7 +991,7 @@ export default function App() {
             invoices={data.invoices}
             onSaveClient={handleSaveClient}
             onDeleteClient={handleDeleteClient}
-            onStartQuoteForClient={(client) => handleStartNewQuote(client)}
+            onStartQuoteForClient={(client) => handleStartNewQuote('Quote', client)}
           />
         ) : (
           <SettingsView
@@ -946,7 +1023,7 @@ export default function App() {
       {/* Subtle Brand Footer */}
       <footer className="border-t border-slate-200/80 bg-white/70 py-4 px-4 text-center text-xs text-slate-500 mb-16 md:mb-0">
         <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center sm:justify-between gap-2">
-          <span>TabTally Quote &amp; Invoice &bull; Offline-First PWA</span>
+          <span>TabTally Quote &amp; Invoice &bull; Quotes, Estimates &amp; Invoices</span>
           <a
             href="https://tabtallystudio.com"
             target="_blank"
@@ -963,6 +1040,16 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         unpaidInvoiceCount={unpaidInvoiceCount}
+      />
+
+      <SendEmailModal
+        isOpen={emailModal.open}
+        kind={emailModal.kind}
+        doc={emailModal.doc}
+        business={data.business}
+        isPro={data.isPro}
+        onClose={() => setEmailModal({ open: false, kind: 'quote', doc: null })}
+        onSent={handleEmailSent}
       />
 
       <UpgradeModal

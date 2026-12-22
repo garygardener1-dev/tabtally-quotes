@@ -7,6 +7,14 @@ interface NativeFileSharePlugin {
     mimeType: string;
     title?: string;
   }): Promise<void>;
+  emailFile(options: {
+    to: string;
+    subject: string;
+    body: string;
+    filename?: string;
+    base64Data?: string;
+    mimeType?: string;
+  }): Promise<void>;
 }
 
 const NativeFileShare = registerPlugin<NativeFileSharePlugin>('NativeFileShare');
@@ -22,4 +30,15 @@ export async function shareNativeFile(options: {
   title?: string;
 }): Promise<void> {
   await NativeFileShare.shareFile(options);
+}
+
+export async function emailNativeFile(options: {
+  to: string;
+  subject: string;
+  body: string;
+  filename?: string;
+  base64Data?: string;
+  mimeType?: string;
+}): Promise<void> {
+  await NativeFileShare.emailFile(options);
 }

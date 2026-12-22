@@ -1,31 +1,34 @@
 import { useMemo, useState } from 'react';
 import {
+  Camera,
   ChevronRight,
   Crown,
   Download,
   FileText,
   Loader2,
+  Mail,
   MapPin,
   Plus,
   Search,
 } from 'lucide-react';
-import type { CurrencySymbol, Quote, QuoteStatus } from '../types';
+import type { CurrencyCode, Quote, QuoteDocType, QuoteStatus } from '../types';
 import { FREE_DOCUMENT_LIMIT } from '../data/sampleData';
 import {
   calculateTotals,
   formatDisplayDate,
   formatMoney,
 } from '../utils/calculations';
-import { QuoteStatusBadge, SampleBadge } from './StatusBadge';
+import { DocTypeBadge, QuoteStatusBadge, SampleBadge } from './StatusBadge';
 
 interface QuotesListViewProps {
   quotes: Quote[];
-  currency: CurrencySymbol;
+  currency: CurrencyCode;
   isPro: boolean;
   usedDocs: number;
-  onCreateNew: () => void;
+  onCreateNew: (docType: QuoteDocType) => void;
   onOpenQuote: (quote: Quote) => void;
   onDownloadPdf: (quote: Quote) => Promise<void>;
+  onOpenEmail: (quote: Quote) => void;
   onOpenUpgrade: (reason?: string) => void;
 }
 
@@ -37,9 +40,11 @@ export function QuotesListView({
   onCreateNew,
   onOpenQuote,
   onDownloadPdf,
+  onOpenEmail,
   onOpenUpgrade,
 }: QuotesListViewProps) {
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'All' | QuoteDocType>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | QuoteStatus>('All');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
@@ -47,20 +52,30 @@ export function QuotesListView({
     let activeTotal = 0;
     let approvedCount = 0;
     let convertedCount = 0;
+    const currenciesUsed = new Set<CurrencyCode>();
 
     for (const q of quotes) {
       const t = calculateTotals(q.items, q.taxRate).total;
-      if (q.status !== 'Converted') activeTotal += t;
+      if (q.status !== 'Converted') {
+        activeTotal += t;
+        currenciesUsed.add(q.currency);
+      }
       if (q.status === 'Approved') approvedCount += 1;
       if (q.status === 'Converted') convertedCount += 1;
     }
 
-    return { activeTotal, approvedCount, convertedCount };
+    return {
+      activeTotal,
+      approvedCount,
+      convertedCount,
+      hasMultipleCurrencies: currenciesUsed.size > 1,
+    };
   }, [quotes]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return quotes.filter((q) => {
+      if (typeFilter !== 'All' && (q.docType || 'Quote') !== typeFilter) return false;
       if (statusFilter !== 'All' && q.status !== statusFilter) return false;
       if (!term) return true;
       return (
@@ -69,7 +84,7 @@ export function QuotesListView({
         q.serviceAddress.toLowerCase().includes(term)
       );
     });
-  }, [quotes, search, statusFilter]);
+  }, [quotes, search, typeFilter, statusFilter]);
 
   const handleQuickPdf = async (e: React.MouseEvent, quote: Quote) => {
     e.stopPropagation();
@@ -91,26 +106,37 @@ export function QuotesListView({
 
   return (
     <div className="space-y-6">
-      {/* Page Title & Primary CTA */}
+      {/* Page Title & Primary CTAs */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-            Quotes
+            Quotes &amp; Estimates
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Build itemized cleaning quotes on-site and convert approved items to invoices
+            Create itemized quotes &amp; estimates with site photos, email clients, and convert approved items to invoices
           </p>
         </div>
 
-        <button
-          type="button"
-          id="new-quote-btn"
-          onClick={onCreateNew}
-          className="btn-primary px-5 py-3 text-sm sm:text-base shadow-sm"
-        >
-          <Plus className="h-5 w-5" />
-          New Quote
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            id="new-estimate-btn"
+            onClick={() => onCreateNew('Estimate')}
+            className="btn-secondary px-4 py-3 text-sm border-indigo-200 text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100"
+          >
+            <Plus className="h-4 w-4" />
+            New Estimate
+          </button>
+          <button
+            type="button"
+            id="new-quote-btn"
+            onClick={() => onCreateNew('Quote')}
+            className="btn-primary px-5 py-3 text-sm shadow-sm"
+          >
+            <Plus className="h-4 w-4" />
+            New Quote
+          </button>
+        </div>
       </div>
 
       {/* Free Tier Meter Banner */}
@@ -153,6 +179,9 @@ export function QuotesListView({
           <p className="mt-1 font-mono text-lg sm:text-2xl font-extrabold text-slate-900">
             {formatMoney(stats.activeTotal, currency)}
           </p>
+          {stats.hasMultipleCurrencies && (
+            <p className="text-[10px] text-slate-400 mt-0.5">Mixed currencies</p>
+          )}
         </div>
         <div className="card-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -172,17 +201,38 @@ export function QuotesListView({
         </div>
       </div>
 
-      {/* Search & Status Filters */}
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search quote #, client, or address..."
-            className="input-field pl-10"
-          />
+      {/* Search & Filters */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search #, client, or job location..."
+              className="input-field pl-10"
+            />
+          </div>
+
+          {/* Type Filter: All / Quotes / Estimates */}
+          <div className="inline-flex self-start rounded-xl bg-slate-200/75 p-1">
+            {(['All', 'Quote', 'Estimate'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                id={`filter-type-${t.toLowerCase()}`}
+                onClick={() => setTypeFilter(t)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                  typeFilter === t
+                    ? 'bg-white text-blue-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t === 'All' ? 'All Types' : `${t}s`}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
@@ -203,25 +253,43 @@ export function QuotesListView({
         </div>
       </div>
 
-      {/* Quotes List */}
+      {/* Quotes & Estimates Grid */}
       {filtered.length === 0 ? (
         <div className="card-surface p-10 text-center space-y-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
             <FileText className="h-6 w-6" />
           </div>
-          <p className="text-base font-bold text-slate-900">No quotes found</p>
-          <p className="text-sm text-slate-500">
-            Create your first cleaning quote in seconds using quick-add service presets.
+          <p className="text-base font-bold text-slate-900">
+            No quotes or estimates found
           </p>
-          <button type="button" onClick={onCreateNew} className="btn-primary mt-2">
-            <Plus className="h-4 w-4" />
-            Create Quote
-          </button>
+          <p className="text-sm text-slate-500">
+            Create your first quote or estimate in seconds with line items, taxes, and job-site photos.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onCreateNew('Estimate')}
+              className="btn-secondary"
+            >
+              <Plus className="h-4 w-4" />
+              New Estimate
+            </button>
+            <button
+              type="button"
+              onClick={() => onCreateNew('Quote')}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4" />
+              New Quote
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((quote) => {
             const totals = calculateTotals(quote.items, quote.taxRate);
+            const photoCount = Array.isArray(quote.photos) ? quote.photos.length : 0;
+
             return (
               <div
                 key={quote.id}
@@ -238,16 +306,22 @@ export function QuotesListView({
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono text-sm font-bold text-blue-700">
                         #{quote.number}
                       </span>
+                      <DocTypeBadge docType={quote.docType || 'Quote'} />
                       <QuoteStatusBadge status={quote.status} />
                       {quote.isSample && <SampleBadge />}
                     </div>
-                    <span className="font-mono text-lg font-extrabold text-slate-900">
-                      {formatMoney(totals.total, quote.currency)}
-                    </span>
+                    <div className="text-right shrink-0">
+                      <span className="font-mono text-lg font-extrabold text-slate-900">
+                        {formatMoney(totals.total, quote.currency)}
+                      </span>
+                      <span className="block font-mono text-[10px] font-bold text-slate-400">
+                        {quote.currency}
+                      </span>
+                    </div>
                   </div>
 
                   <div>
@@ -263,13 +337,33 @@ export function QuotesListView({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-                  <span className="text-xs text-slate-500">
-                    {quote.items.length} item{quote.items.length === 1 ? '' : 's'} &bull;{' '}
-                    Valid {formatDisplayDate(quote.validUntil)}
-                  </span>
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <span>
+                      {quote.items.length} item{quote.items.length === 1 ? '' : 's'} &bull;{' '}
+                      Valid {formatDisplayDate(quote.validUntil)}
+                    </span>
+                    {photoCount > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                        <Camera className="h-3 w-3" />
+                        {photoCount}
+                      </span>
+                    )}
+                  </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenEmail(quote);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-800 transition-colors"
+                      title="Send by Email"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Email</span>
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => handleQuickPdf(e, quote)}
@@ -284,10 +378,7 @@ export function QuotesListView({
                       )}
                       PDF
                     </button>
-                    <span className="inline-flex items-center text-xs font-semibold text-blue-700">
-                      Open
-                      <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                    </span>
+                    <ChevronRight className="h-4 w-4 text-blue-700 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </div>
               </div>

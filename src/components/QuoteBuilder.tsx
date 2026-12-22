@@ -1,55 +1,78 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
+  Camera,
+  Globe,
+  ImagePlus,
+  Loader2,
   MapPin,
   Plus,
   Save,
   Sparkles,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
 import type {
   BusinessProfile,
   Client,
+  CurrencyCode,
   LineItem,
+  PhotoAttachment,
   Quote,
+  QuoteDocType,
   QuoteStatus,
   ServicePreset,
 } from '../types';
-import { CLEANING_SERVICE_PRESETS } from '../data/sampleData';
+import { GENERAL_SERVICE_PRESETS } from '../data/sampleData';
 import {
   addDaysISO,
   calculateTotals,
+  CURRENCIES,
   formatMoney,
   generateId,
+  getCurrencyOption,
   roundCurrency,
   todayISO,
 } from '../utils/calculations';
+import { resizeJobPhotoFile } from '../utils/imageResize';
+
+const MAX_PHOTOS_PER_DOC = 8;
 
 interface QuoteBuilderProps {
   existingQuote: Quote | null;
+  initialDocType?: QuoteDocType;
   initialClient?: Client | null;
   clients: Client[];
   business: BusinessProfile;
   nextQuoteNumber: string;
+  nextEstimateNumber: string;
   onSave: (quote: Quote, isNew: boolean) => void;
   onCancel: () => void;
 }
 
 export function QuoteBuilder({
   existingQuote,
+  initialDocType = 'Quote',
   initialClient,
   clients,
   business,
   nextQuoteNumber,
+  nextEstimateNumber,
   onSave,
   onCancel,
 }: QuoteBuilderProps) {
   const isNew = !existingQuote;
   const today = todayISO();
 
-  const [number, setNumber] = useState(existingQuote?.number || nextQuoteNumber);
+  const [docType, setDocType] = useState<QuoteDocType>(
+    existingQuote?.docType || initialDocType
+  );
+  const [number, setNumber] = useState(
+    existingQuote?.number ||
+      (initialDocType === 'Estimate' ? nextEstimateNumber : nextQuoteNumber)
+  );
   const [selectedClientId, setSelectedClientId] = useState(
     existingQuote?.clientId || initialClient?.id || ''
   );
@@ -70,9 +93,11 @@ export function QuoteBuilder({
     existingQuote?.validUntil || addDaysISO(today, 14)
   );
   const [status, setStatus] = useState<QuoteStatus>(existingQuote?.status || 'Draft');
+  const [currency, setCurrency] = useState<CurrencyCode>(
+    existingQuote?.currency || business.currency
+  );
   const [taxLabel, setTaxLabel] = useState(existingQuote?.taxLabel ?? business.taxLabel);
   const [taxRate, setTaxRate] = useState<number>(existingQuote?.taxRate ?? business.taxRate);
-  const [currency] = useState(existingQuote?.currency || business.currency);
   const [notes, setNotes] = useState(existingQuote?.notes ?? business.defaultQuoteNotes);
 
   const [items, setItems] = useState<LineItem[]>(
@@ -81,17 +106,38 @@ export function QuoteBuilder({
       : [
           {
             id: generateId('item'),
-            description: CLEANING_SERVICE_PRESETS[0].description,
-            quantity: CLEANING_SERVICE_PRESETS[0].defaultQty,
-            unitPrice: CLEANING_SERVICE_PRESETS[0].defaultPrice,
+            description: GENERAL_SERVICE_PRESETS[0].description,
+            quantity: GENERAL_SERVICE_PRESETS[0].defaultQty,
+            unitPrice: GENERAL_SERVICE_PRESETS[0].defaultPrice,
             taxable: true,
           },
         ]
   );
 
+  const [photos, setPhotos] = useState<PhotoAttachment[]>(
+    existingQuote?.photos || []
+  );
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [error, setError] = useState('');
 
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+
   const totals = calculateTotals(items, taxRate);
+  const currencyOpt = getCurrencyOption(currency);
+
+  const handleDocTypeSwitch = (nextType: QuoteDocType) => {
+    setDocType(nextType);
+    // Keep auto-assigned prefix synchronized for new documents
+    if (isNew) {
+      if (nextType === 'Estimate' && number === nextQuoteNumber) {
+        setNumber(nextEstimateNumber);
+      } else if (nextType === 'Quote' && number === nextEstimateNumber) {
+        setNumber(nextQuoteNumber);
+      }
+    }
+  };
 
   const handleSelectClient = (clientId: string) => {
     setSelectedClientId(clientId);
@@ -141,10 +187,62 @@ export function QuoteBuilder({
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const handlePhotoFilesSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const fileList = e.target.files;
+    e.target.value = '';
+    if (!fileList || fileList.length === 0) return;
+
+    const remaining = MAX_PHOTOS_PER_DOC - photos.length;
+    if (remaining <= 0) {
+      setPhotoError(`Maximum ${MAX_PHOTOS_PER_DOC} photos per document.`);
+      return;
+    }
+
+    const files = Array.from(fileList).slice(0, remaining);
+    setPhotoError('');
+    setIsProcessingPhotos(true);
+
+    try {
+      const processed: PhotoAttachment[] = [];
+      for (const file of files) {
+        const resized = await resizeJobPhotoFile(file, 900);
+        processed.push({
+          id: generateId('photo'),
+          base64: resized.base64,
+          caption: '',
+          width: resized.width,
+          height: resized.height,
+          sizeKb: resized.sizeKb,
+          addedAt: new Date().toISOString(),
+        });
+      }
+      setPhotos((prev) => [...prev, ...processed]);
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error ? err.message : 'Unable to attach one or more photos.'
+      );
+    } finally {
+      setIsProcessingPhotos(false);
+    }
+  };
+
+  const updatePhotoCaption = (id: string, caption: string) => {
+    setPhotos((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, caption } : p))
+    );
+  };
+
+  const removePhoto = (id: string) => {
+    setPhotos((prev) => prev.filter((p) => p.id !== id));
+    setPhotoError('');
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!clientName.trim()) {
-      setError('Please enter a client name before saving the quote.');
+      setError(`Please enter a client name before saving this ${docType.toLowerCase()}.`);
       return;
     }
     const validItems = items.filter((item) => item.description.trim().length > 0);
@@ -155,9 +253,11 @@ export function QuoteBuilder({
 
     setError('');
     const now = new Date().toISOString();
+    const fallbackNum = docType === 'Estimate' ? nextEstimateNumber : nextQuoteNumber;
     const quote: Quote = {
       id: existingQuote?.id || generateId('quote'),
-      number: number.trim() || nextQuoteNumber,
+      docType,
+      number: number.trim() || fallbackNum,
       clientId: selectedClientId || undefined,
       clientName: clientName.trim(),
       clientEmail: clientEmail.trim(),
@@ -172,6 +272,7 @@ export function QuoteBuilder({
         quantity: Number.isFinite(it.quantity) ? Math.max(0, it.quantity) : 0,
         unitPrice: Number.isFinite(it.unitPrice) ? Math.max(0, it.unitPrice) : 0,
       })),
+      photos: photos.map((p) => ({ ...p, caption: p.caption.trim() })),
       taxLabel: taxLabel.trim() || 'Tax',
       taxRate: Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0,
       currency,
@@ -195,14 +296,16 @@ export function QuoteBuilder({
             type="button"
             onClick={onCancel}
             className="btn-secondary px-3 py-2"
-            aria-label="Back to quotes"
+            aria-label="Back to quotes and estimates"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="hidden sm:inline">Back</span>
           </button>
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-              {isNew ? 'New Quote' : `Edit Quote #${existingQuote.number}`}
+              {isNew
+                ? `New ${docType}`
+                : `Edit ${docType} #${existingQuote.number}`}
             </h1>
             <p className="text-xs text-slate-500">
               Client details auto-save to your reusable directory
@@ -216,8 +319,27 @@ export function QuoteBuilder({
           className="btn-primary px-5 py-2.5 shadow-sm"
         >
           <Save className="h-4 w-4" />
-          Save Quote
+          Save {docType}
         </button>
+      </div>
+
+      {/* Document Type Switcher: Quote vs Estimate */}
+      <div className="inline-flex rounded-xl bg-slate-200/80 p-1">
+        {(['Quote', 'Estimate'] as QuoteDocType[]).map((type) => (
+          <button
+            key={type}
+            type="button"
+            id={`doc-type-${type.toLowerCase()}-btn`}
+            onClick={() => handleDocTypeSwitch(type)}
+            className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-bold transition-all ${
+              docType === type
+                ? 'bg-white text-blue-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {type}
+          </button>
+        ))}
       </div>
 
       {error && (
@@ -302,7 +424,7 @@ export function QuoteBuilder({
                 <label htmlFor="service-address-input" className="label-text">
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3 w-3 text-blue-600" />
-                    Service Address
+                    Job / Service Location
                   </span>
                 </label>
                 <input
@@ -310,27 +432,27 @@ export function QuoteBuilder({
                   type="text"
                   value={serviceAddress}
                   onChange={(e) => setServiceAddress(e.target.value)}
-                  placeholder="123 Elm St, Apt 4B"
+                  placeholder="123 Elm St, Unit 4B"
                   className="input-field"
                 />
               </div>
             </div>
           </section>
 
-          {/* Quick-Add Cleaning Service Presets */}
+          {/* Quick-Add Common Service Presets */}
           <section className="card-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-blue-600" />
                 <h2 className="text-base font-bold text-slate-900">
-                  Quick-Add Cleaning Services
+                  Quick-Add Line Items
                 </h2>
               </div>
               <span className="text-xs font-medium text-slate-500">Tap to add</span>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {CLEANING_SERVICE_PRESETS.map((preset) => (
+              {GENERAL_SERVICE_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
@@ -388,7 +510,7 @@ export function QuoteBuilder({
                           onChange={(e) =>
                             updateItem(item.id, { description: e.target.value })
                           }
-                          placeholder="Describe service or add-on..."
+                          placeholder="Describe service, labor, or materials..."
                           className="input-field mt-1"
                         />
                       </div>
@@ -424,7 +546,7 @@ export function QuoteBuilder({
 
                       <div className="sm:col-span-4">
                         <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Unit Price ({currency})
+                          Unit Price ({currencyOpt.code})
                         </label>
                         <input
                           type="number"
@@ -471,34 +593,152 @@ export function QuoteBuilder({
             </div>
           </section>
 
+          {/* Job Site & Reference Photos */}
+          <section className="card-surface p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Camera className="h-5 w-5 text-blue-600" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Job Site Photos ({photos.length}/{MAX_PHOTOS_PER_DOC})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Attach site photos, parts, or before-work notes — included automatically in the PDF
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePhotoFilesSelected}
+                  className="hidden"
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handlePhotoFilesSelected}
+                  className="hidden"
+                />
+
+                <button
+                  type="button"
+                  id="take-site-photo-btn"
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
+                  className="btn-secondary py-2 px-3 text-xs"
+                >
+                  {isProcessingPhotos ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                  ) : (
+                    <Camera className="h-4 w-4 text-blue-600" />
+                  )}
+                  Take Photo
+                </button>
+                <button
+                  type="button"
+                  id="upload-site-photos-btn"
+                  onClick={() => galleryInputRef.current?.click()}
+                  disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
+                  className="btn-secondary py-2 px-3 text-xs"
+                >
+                  <ImagePlus className="h-4 w-4 text-blue-600" />
+                  Add Photos
+                </button>
+              </div>
+            </div>
+
+            {photoError && (
+              <p className="text-xs font-medium text-rose-600">{photoError}</p>
+            )}
+
+            {photos.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                className="w-full rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 py-6 px-4 text-center hover:border-blue-300 hover:bg-blue-50/30 transition-colors"
+              >
+                <Camera className="mx-auto h-6 w-6 text-slate-400" />
+                <p className="mt-1.5 text-xs font-semibold text-slate-700">
+                  Tap to attach job-site or equipment photos
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Auto-compressed so your PDF &amp; backups stay fast offline
+                </p>
+              </button>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {photos.map((photo, idx) => (
+                  <div
+                    key={photo.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                  >
+                    <div className="relative h-40 w-full overflow-hidden rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+                      <img
+                        src={photo.base64}
+                        alt={photo.caption || `Site photo ${idx + 1}`}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                      <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/75 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                        {photo.sizeKb} KB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(photo.id)}
+                        aria-label={`Remove photo ${idx + 1}`}
+                        className="absolute top-2 right-2 rounded-lg bg-slate-900/75 p-1.5 text-white hover:bg-rose-600 transition-colors"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={photo.caption}
+                      onChange={(e) => updatePhotoCaption(photo.id, e.target.value)}
+                      placeholder="Add caption (e.g. Damaged valve / Unit serial #)"
+                      className="input-field py-2 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Notes & Terms */}
           <section className="card-surface p-5 sm:p-6 space-y-2">
             <label htmlFor="quote-notes-input" className="label-text">
-              Notes &amp; Service Terms
+              Notes &amp; Terms
             </label>
             <textarea
               id="quote-notes-input"
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Validity period, included supplies, scheduling policy..."
+              placeholder="Validity period, warranty, materials, scheduling terms..."
               className="input-field resize-y"
             />
           </section>
         </div>
 
-        {/* Right Sidebar: Meta + Live Totals */}
+        {/* Right Sidebar: Meta + Currency + Live Totals */}
         <div className="space-y-6 lg:sticky lg:top-24">
           <section className="card-surface p-5 space-y-4">
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-bold text-slate-900">Quote Details &amp; Tax</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                {docType} Details, Currency &amp; Tax
+              </h2>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="quote-number-input" className="label-text">
-                  Quote #
+                  {docType} #
                 </label>
                 <input
                   id="quote-number-input"
@@ -526,9 +766,31 @@ export function QuoteBuilder({
                 </select>
               </div>
 
+              <div className="col-span-2">
+                <label
+                  htmlFor="quote-currency-select"
+                  className="label-text flex items-center gap-1"
+                >
+                  <Globe className="h-3 w-3 text-blue-600" />
+                  Currency
+                </label>
+                <select
+                  id="quote-currency-select"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  className="input-field font-semibold"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} ({c.symbol.trim()}) — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label htmlFor="quote-issue-date" className="label-text">
-                  Quote Date
+                  Issue Date
                 </label>
                 <input
                   id="quote-issue-date"
@@ -587,7 +849,7 @@ export function QuoteBuilder({
           {/* Real-Time Totals Summary */}
           <section className="card-surface p-5 bg-gradient-to-b from-white to-slate-50/90 space-y-3">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Live Quote Summary
+              Live {docType} Summary ({currencyOpt.code})
             </h2>
 
             <div className="space-y-2 text-sm">
@@ -615,7 +877,7 @@ export function QuoteBuilder({
                   id="quote-builder-grand-total"
                   className="font-mono text-2xl font-extrabold text-blue-700"
                 >
-                  {formatMoney(totals.total, currency)}
+                  {formatMoney(totals.total, currency, true)}
                 </span>
               </div>
             </div>
@@ -627,7 +889,7 @@ export function QuoteBuilder({
                 className="w-full btn-primary py-3.5 text-base"
               >
                 <Save className="h-5 w-5" />
-                {isNew ? 'Save Quote' : 'Update Quote'}
+                {isNew ? `Save ${docType}` : `Update ${docType}`}
               </button>
               <button
                 type="button"

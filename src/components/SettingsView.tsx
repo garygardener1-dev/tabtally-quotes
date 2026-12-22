@@ -22,12 +22,12 @@ import {
 import type {
   BusinessProfile,
   CloudStatus,
-  CurrencySymbol,
+  CurrencyCode,
   GoogleDriveSettings,
 } from '../types';
 import { FREE_DOCUMENT_LIMIT, TAX_PRESETS } from '../data/sampleData';
 import { resizeLogoFile } from '../utils/imageResize';
-import { formatTimestamp } from '../utils/calculations';
+import { CURRENCIES, formatTimestamp } from '../utils/calculations';
 import { getEffectiveGoogleClientId } from '../services/googleDrive';
 import { ProBadge } from './StatusBadge';
 
@@ -155,12 +155,6 @@ export function SettingsView({
     }
   };
 
-  const currencies: { symbol: CurrencySymbol; label: string }[] = [
-    { symbol: '$', label: '$ USD / CAD' },
-    { symbol: '£', label: '£ GBP' },
-    { symbol: '€', label: '€ EUR' },
-  ];
-
   return (
     <div className="space-y-6 pb-8">
       {/* Page Title */}
@@ -170,7 +164,7 @@ export function SettingsView({
             Settings
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Business profile, custom tax rates, logo branding, and Google Drive cloud backup
+            Business profile, default currency &amp; taxes, logo branding, and Google Drive cloud backup
           </p>
         </div>
 
@@ -218,7 +212,7 @@ export function SettingsView({
             </div>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
               {isPro
-                ? 'Unlimited quotes & invoices, custom company logo, Google Drive Auto-Sync, and watermark-free PDFs.'
+                ? 'Unlimited quotes, estimates & invoices, custom company logo, Google Drive Auto-Sync, and watermark-free PDFs.'
                 : 'Free includes up to 3 documents (excluding samples). Upgrade for unlimited docs, custom logo, Google Drive Sync & clean PDFs.'}
             </p>
           </div>
@@ -327,7 +321,7 @@ export function SettingsView({
                         : 'Unlock Logo Upload with TabTally Pro'}
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Auto-resized to max 300px wide so backups stay under 200KB
+                      Auto-resized to max 300px wide so backups stay lightweight
                     </p>
                   </div>
                 </button>
@@ -345,7 +339,7 @@ export function SettingsView({
                   type="text"
                   value={business.name}
                   onChange={(e) => onUpdateBusiness({ name: e.target.value })}
-                  placeholder="Sparkle & Shine Cleaning Co."
+                  placeholder="Apex Field Services"
                   className="input-field"
                 />
               </div>
@@ -409,23 +403,23 @@ export function SettingsView({
             {/* Currency & Custom Tax Settings */}
             <div className="border-t border-slate-200 pt-5 space-y-4">
               <div>
-                <span className="label-text">Default Currency</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {currencies.map((c) => (
-                    <button
-                      key={c.symbol}
-                      type="button"
-                      onClick={() => onUpdateBusiness({ currency: c.symbol })}
-                      className={`rounded-xl border py-2.5 px-3 text-xs sm:text-sm font-bold transition-colors ${
-                        business.currency === c.symbol
-                          ? 'border-blue-600 bg-blue-50 text-blue-800'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      {c.label}
-                    </button>
+                <label htmlFor="biz-currency-select" className="label-text">
+                  Default Currency (override anytime per quote/estimate/invoice)
+                </label>
+                <select
+                  id="biz-currency-select"
+                  value={business.currency}
+                  onChange={(e) =>
+                    onUpdateBusiness({ currency: e.target.value as CurrencyCode })
+                  }
+                  className="input-field font-semibold"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} ({c.symbol.trim()}) — {c.name}
+                    </option>
                   ))}
-                </div>
+                </select>
               </div>
 
               <div>

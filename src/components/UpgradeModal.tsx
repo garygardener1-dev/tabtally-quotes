@@ -59,8 +59,8 @@ export function UpgradeModal({
   const features = [
     {
       icon: InfinityIcon,
-      title: 'Unlimited Quotes & Invoices',
-      desc: `Remove the ${FREE_DOCUMENT_LIMIT}-document free limit and scale your cleaning business.`,
+      title: 'Unlimited Quotes, Estimates & Invoices',
+      desc: `Remove the ${FREE_DOCUMENT_LIMIT}-document free limit and scale your business.`,
     },
     {
       icon: ImageIcon,

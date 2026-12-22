@@ -6,10 +6,11 @@ import {
   Download,
   FileSpreadsheet,
   Loader2,
+  Mail,
   MapPin,
   Search,
 } from 'lucide-react';
-import type { CurrencySymbol, Invoice, InvoiceStatus } from '../types';
+import type { CurrencyCode, Invoice, InvoiceStatus } from '../types';
 import {
   calculateTotals,
   formatDisplayDate,
@@ -20,10 +21,11 @@ import { InvoiceStatusBadge, SampleBadge } from './StatusBadge';
 
 interface InvoicesListViewProps {
   invoices: Invoice[];
-  currency: CurrencySymbol;
+  currency: CurrencyCode;
   onOpenInvoice: (invoice: Invoice) => void;
   onTogglePaid: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
+  onOpenEmail: (invoice: Invoice) => void;
   onGoToQuotes: () => void;
 }
 
@@ -33,6 +35,7 @@ export function InvoicesListView({
   onOpenInvoice,
   onTogglePaid,
   onDownloadPdf,
+  onOpenEmail,
   onGoToQuotes,
 }: InvoicesListViewProps) {
   const [search, setSearch] = useState('');
@@ -92,7 +95,7 @@ export function InvoicesListView({
             Invoices
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Track balances, download branded PDFs, and mark invoices paid with 1 tap
+            Track balances, email clients, download branded PDFs, and mark invoices paid with 1 tap
           </p>
         </div>
 
@@ -101,7 +104,7 @@ export function InvoicesListView({
           onClick={onGoToQuotes}
           className="btn-secondary px-4 py-2.5 text-sm"
         >
-          Convert from Quotes &rarr;
+          Convert from Quotes &amp; Estimates &rarr;
         </button>
       </div>
 
@@ -145,7 +148,7 @@ export function InvoicesListView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search invoice #, client, or address..."
+            placeholder="Search invoice #, client, or location..."
             className="input-field pl-10"
           />
         </div>
@@ -176,10 +179,10 @@ export function InvoicesListView({
           </div>
           <p className="text-base font-bold text-slate-900">No invoices found</p>
           <p className="text-sm text-slate-500">
-            Open any quote and click &ldquo;Convert Selected to Invoice&rdquo; to create one instantly.
+            Open any quote or estimate and click &ldquo;Convert Selected to Invoice&rdquo; to create one instantly.
           </p>
           <button type="button" onClick={onGoToQuotes} className="btn-primary mt-2">
-            Go to Quotes
+            Go to Quotes &amp; Estimates
           </button>
         </div>
       ) : (
@@ -212,9 +215,14 @@ export function InvoicesListView({
                       <InvoiceStatusBadge status={effectiveStatus} />
                       {invoice.isSample && <SampleBadge />}
                     </div>
-                    <span className="font-mono text-lg font-extrabold text-slate-900">
-                      {formatMoney(totals.total, invoice.currency)}
-                    </span>
+                    <div className="text-right shrink-0">
+                      <span className="font-mono text-lg font-extrabold text-slate-900">
+                        {formatMoney(totals.total, invoice.currency)}
+                      </span>
+                      <span className="block font-mono text-[10px] font-bold text-slate-400">
+                        {invoice.currency}
+                      </span>
+                    </div>
                   </div>
 
                   <div>
@@ -235,8 +243,7 @@ export function InvoicesListView({
                     Due {formatDisplayDate(invoice.dueDate)}
                   </span>
 
-                  <div className="flex items-center gap-2">
-                    {/* 1-Tap Paid Toggle */}
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       id={`invoice-card-paid-toggle-${invoice.id}`}
@@ -261,6 +268,18 @@ export function InvoicesListView({
                           Mark Paid
                         </>
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenEmail(invoice);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-800 transition-colors"
+                      title="Send by Email"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
                     </button>
 
                     <button
