@@ -157,11 +157,14 @@ function mergeBusinessProfile(
   const merged: BusinessProfile = {
     ...secondary,
     ...primary,
-    // Preserve logo & payment links if one side has them and the other side is blank
+    // Preserve logo, signature & payment links if one side has them and the other side is blank
     logoBase64: primary.logoBase64 || secondary.logoBase64 || null,
     logoMeta: primary.logoBase64
       ? primary.logoMeta || null
       : secondary.logoMeta || null,
+    ownerSignature: primary.ownerSignature || secondary.ownerSignature || null,
+    includeOwnerSignatureOnPdf:
+      primary.includeOwnerSignatureOnPdf ?? secondary.includeOwnerSignatureOnPdf ?? true,
     paymentLinkUrl: primary.paymentLinkUrl || secondary.paymentLinkUrl || '',
     eTransferEmail: primary.eTransferEmail || secondary.eTransferEmail || '',
     paymentInstructions:
@@ -203,10 +206,32 @@ export function mergeBackups(
     remote.businessUpdatedAt
   );
 
+  // Keep earliest valid trial start date so the 30-day clock stays consistent across phone & web
+  const localTrialMs = toMs(local.trialStartedAt);
+  const remoteTrialMs = toMs(remote.trialStartedAt);
+  const mergedTrialStartedAt =
+    localTrialMs > 0 && remoteTrialMs > 0
+      ? localTrialMs <= remoteTrialMs
+        ? local.trialStartedAt
+        : remote.trialStartedAt
+      : local.trialStartedAt || remote.trialStartedAt;
+
+  // Keep most recently verified Pro subscription (lets Android Google Play subscription unlock Desktop Web!)
+  const localSub = local.proSubscription || null;
+  const remoteSub = remote.proSubscription || null;
+  const mergedProSubscription =
+    localSub && remoteSub
+      ? toMs(remoteSub.verifiedAt) > toMs(localSub.verifiedAt)
+        ? remoteSub
+        : localSub
+      : remoteSub || localSub;
+
   const merged: BackupPayload = {
     app: 'tabtally-quotes',
     version: 3,
     exportedAt: new Date().toISOString(),
+    trialStartedAt: mergedTrialStartedAt,
+    proSubscription: mergedProSubscription,
     business: bizMerge.business,
     businessUpdatedAt: bizMerge.updatedAt,
     serviceCatalog: mergeCatalog(local.serviceCatalog, remote.serviceCatalog),

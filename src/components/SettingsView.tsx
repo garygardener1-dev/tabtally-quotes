@@ -42,10 +42,11 @@ import type {
 import {
   DEFAULT_DOCUMENT_STYLE,
   DEFAULT_TERMS_SNIPPETS,
-  FREE_DOCUMENT_LIMIT,
   GENERAL_SERVICE_PRESETS,
+  MONTHLY_PRICE_USD,
   TAX_PRESETS,
 } from '../data/sampleData';
+import type { AccessState } from '../utils/access';
 import { resizeLogoFile } from '../utils/imageResize';
 import {
   CURRENCIES,
@@ -65,7 +66,8 @@ export type SettingsSectionTab = 'business' | 'templates' | 'payments' | 'sync';
 
 interface SettingsViewProps {
   isPro: boolean;
-  usedDocs: number;
+  access: AccessState;
+  playPriceLabel?: string | null;
   business: BusinessProfile;
   serviceCatalog: ServicePreset[];
   googleDrive: GoogleDriveSettings;
@@ -98,7 +100,8 @@ interface SettingsViewProps {
 
 export function SettingsView({
   isPro,
-  usedDocs,
+  access,
+  playPriceLabel,
   business,
   serviceCatalog,
   googleDrive,
@@ -283,12 +286,6 @@ export function SettingsView({
     action: 'connect' | 'backup' | 'restore',
     fn: () => Promise<void>
   ) => {
-    if (!isPro) {
-      onOpenUpgrade(
-        'Google Drive Cloud Backup & Auto-Sync is a TabTally Pro feature.'
-      );
-      return;
-    }
     setDriveActionLoading(action);
     try {
       await fn();
@@ -1347,53 +1344,79 @@ export function SettingsView({
       {/* Plan & License Banner */}
       <section
         className={`rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-4 ${
-          isPro
+          access.isSubscribed
             ? 'bg-gradient-to-r from-emerald-50 to-blue-50 border-emerald-200'
-            : 'bg-white border-slate-200 shadow-soft'
+            : access.isTrialActive
+            ? 'bg-gradient-to-r from-blue-50 to-white border-blue-200 shadow-soft'
+            : 'bg-amber-50/70 border-amber-200 shadow-soft'
         }`}
       >
         <div className="flex items-start gap-3.5">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-              isPro ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-700'
+              access.isSubscribed
+                ? 'bg-emerald-600 text-white'
+                : access.isTrialActive
+                ? 'bg-blue-600 text-white'
+                : 'bg-amber-100 text-amber-700'
             }`}
           >
             <Crown className="h-6 w-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-extrabold text-slate-900">
-                {isPro ? 'TabTally Pro Active' : 'TabTally Free Plan'}
+                {access.isSubscribed
+                  ? 'TabTally Pro Active'
+                  : access.isTrialActive
+                  ? '30-Day Free Trial Active'
+                  : '30-Day Free Trial Ended'}
               </h2>
-              {isPro ? (
+              {access.isSubscribed ? (
                 <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                  Unlocked
+                  {access.subscriptionSource === 'google_play'
+                    ? 'Google Play Pro'
+                    : 'Unlocked'}
+                </span>
+              ) : access.isTrialActive ? (
+                <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-800 font-mono">
+                  {access.trialDaysRemaining} day{access.trialDaysRemaining === 1 ? '' : 's'} left
                 </span>
               ) : (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 font-mono">
-                  {usedDocs}/{FREE_DOCUMENT_LIMIT} docs
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                  Read-Only Mode
                 </span>
               )}
             </div>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              {isPro
-                ? 'Unlimited quotes, estimates & invoices, custom company logo, Google Drive Auto-Sync, and watermark-free PDFs.'
-                : 'Free includes up to 3 documents (excluding samples). Upgrade for unlimited docs, custom logo, Google Drive Sync & clean PDFs.'}
+              {access.isSubscribed
+                ? 'Unlimited quotes, estimates & invoices, custom logo, owner signature, Google Drive Sync, and Desktop Web access included.'
+                : access.isTrialActive
+                ? `All Pro features are unlocked for ${access.trialDaysRemaining} more day${
+                    access.trialDaysRemaining === 1 ? '' : 's'
+                  }. Continue after your trial for just ${playPriceLabel || MONTHLY_PRICE_USD}/month.`
+                : `Your existing quotes & invoices stay readable and exportable forever. Subscribe for ${
+                    playPriceLabel || MONTHLY_PRICE_USD
+                  }/month to create new documents.`}
             </p>
           </div>
         </div>
 
-        {!isPro && (
-          <button
-            type="button"
-            id="settings-upgrade-pro-btn"
-            onClick={() => onOpenUpgrade()}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-500 transition-colors"
-          >
-            <Crown className="h-4 w-4" />
-            Upgrade or Enter Pro Key
-          </button>
-        )}
+        <button
+          type="button"
+          id="settings-upgrade-pro-btn"
+          onClick={() => onOpenUpgrade()}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition-colors ${
+            access.isSubscribed
+              ? 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-50'
+              : 'bg-amber-400 text-slate-950 hover:bg-amber-500'
+          }`}
+        >
+          <Crown className="h-4 w-4" />
+          {access.isSubscribed
+            ? 'Manage Plan'
+            : `Subscribe — ${playPriceLabel || MONTHLY_PRICE_USD}/mo`}
+        </button>
       </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -1564,14 +1587,10 @@ export function SettingsView({
                 >
                   {driveActionLoading === 'connect' ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : !isPro ? (
-                    <Lock className="h-4 w-4" />
                   ) : (
                     <Cloud className="h-4 w-4" />
                   )}
-                  {isPro
-                    ? 'Sign in & Sync Google Drive'
-                    : 'Unlock Google Drive Sync (Pro)'}
+                  Sign in &amp; Sync Google Drive
                 </button>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

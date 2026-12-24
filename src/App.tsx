@@ -23,7 +23,8 @@ import {
   createSampleQuotes,
   DEFAULT_DOCUMENT_STYLE,
   DEFAULT_TERMS_SNIPPETS,
-  FREE_DOCUMENT_LIMIT,
+  MONTHLY_PRICE_USD,
+  PLAY_SUBSCRIPTION_ID,
 } from './data/sampleData';
 import {
   buildBackupPayload,
@@ -47,6 +48,12 @@ import {
   type DriveSession,
 } from './services/googleDrive';
 import { isNativeAndroid } from './services/nativeShare';
+import {
+  openGooglePlaySubscriptions,
+  purchaseGooglePlaySubscription,
+  queryGooglePlaySubscription,
+} from './services/playBilling';
+import { getAccessState } from './utils/access';
 import { mergeBackups, type MergeStats } from './utils/syncMerge';
 import {
   generateAndDownloadPdf,
@@ -157,6 +164,7 @@ export default function App() {
     return 'disconnected';
   });
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [playPriceLabel, setPlayPriceLabel] = useState<string | null>(null);
 
   // Toasts
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -239,6 +247,8 @@ export default function App() {
         const reconciled = mergeBackups(buildBackupPayload(prev), merged).merged;
         return {
           ...prev,
+          trialStartedAt: reconciled.trialStartedAt || prev.trialStartedAt,
+          proSubscription: reconciled.proSubscription ?? prev.proSubscription,
           business: reconciled.business,
           businessUpdatedAt: reconciled.businessUpdatedAt ?? prev.businessUpdatedAt,
           serviceCatalog: reconciled.serviceCatalog ?? prev.serviceCatalog,
@@ -378,7 +388,7 @@ export default function App() {
         if (pendingResyncRef.current) {
           pendingResyncRef.current = false;
           if (
-            dataRef.current.isPro &&
+            getAccessState(dataRef.current).hasFullAccess &&
             dataRef.current.googleDrive.autoSync &&
             navigator.onLine
           ) {
@@ -428,7 +438,7 @@ export default function App() {
   useEffect(() => {
     const triggerBackgroundSync = () => {
       const current = dataRef.current;
-      if (!current.isPro || !current.googleDrive.isLinked || !navigator.onLine) {
+      if (!current.googleDrive.isLinked || !navigator.onLine) {
         return;
       }
       const hasValidSession = Boolean(
@@ -503,7 +513,7 @@ export default function App() {
           : prev
       );
       if (
-        dataRef.current.isPro &&
+        getAccessState(dataRef.current).hasFullAccess &&
         dataRef.current.googleDrive.isLinked &&
         dataRef.current.googleDrive.autoSync &&
         (hasSession || linkedAndroid)
@@ -550,6 +560,7 @@ export default function App() {
     };
   }, [notify]);
 
+  const access = useMemo(() => getAccessState(data), [data]);
   const usedDocs = useMemo(() => countUserDocuments(data), [data]);
   const backupSizeKb = useMemo(() => getBackupSizeKb(data), [data]);
   const unpaidInvoiceCount = useMemo(
@@ -567,7 +578,7 @@ export default function App() {
   const scheduleSilentAutoBackup = useCallback(
     (nextData: AppData) => {
       if (
-        !nextData.isPro ||
+        !getAccessState(nextData).hasFullAccess ||
         !nextData.googleDrive.autoSync ||
         !navigator.onLine
       ) {
@@ -617,17 +628,191 @@ export default function App() {
     [runSmartDriveSync, setDriveSession]
   );
 
+  // Query Google Play Billing on Android mount & foreground resume (also syncs Pro status to Drive for Desktop Web)
+  const syncGooglePlayStatus = useCallback(
+    async (showFeedback = false) => {
+      if (!isNativeAndroid()) return;
+      const result = await queryGooglePlaySubscription();
+      if (result.formattedPrice) {
+        setPlayPriceLabel(result.formattedPrice);
+      }
+      if (!result.available) {
+        if (showFeedback) {
+          throw new Error(
+            result.error ||
+              'Google Play Billing is not available right now. Make sure Google Play Store is signed in.'
+          );
+        }
+        return;
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const validUntilIso = new Date(
+        now.getTime() + 35 * 24 * 60 * 60 * 1000
+      ).toISOString();
+
+      if (result.isSubscribed) {
+        setData((prev) => {
+          const nextData: AppData = {
+            ...prev,
+            proSubscription: {
+              active: true,
+              source: 'google_play',
+              productId: result.productId || PLAY_SUBSCRIPTION_ID,
+              verifiedAt: nowIso,
+              validUntil: validUntilIso,
+            },
+          };
+          scheduleSilentAutoBackup(nextData);
+          return nextData;
+        });
+        if (showFeedback) {
+          notify(
+            'success',
+            'Google Play Subscription Restored!',
+            'TabTally Pro is active on this device and will sync to Desktop Web via Google Drive.'
+          );
+          setUpgradeModal({ open: false });
+        }
+      } else {
+        setData((prev) => {
+          if (
+            prev.proSubscription?.source === 'google_play' &&
+            prev.proSubscription.active
+          ) {
+            const nextData: AppData = {
+              ...prev,
+              proSubscription: {
+                ...prev.proSubscription,
+                active: false,
+                verifiedAt: nowIso,
+                validUntil: nowIso,
+              },
+            };
+            scheduleSilentAutoBackup(nextData);
+            return nextData;
+          }
+          return prev;
+        });
+        if (showFeedback) {
+          notify(
+            'info',
+            'No Active Subscription Found',
+            'No active TabTally Pro subscription was found on this Google Play account.'
+          );
+        }
+      }
+    },
+    [notify, scheduleSilentAutoBackup]
+  );
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const t = window.setTimeout(() => {
+      syncGooglePlayStatus(false).catch(() => {
+        // Silent background check
+      });
+    }, 900);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncGooglePlayStatus(false).catch(() => {
+          // Silent background check
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [syncGooglePlayStatus]);
+
   const openUpgrade = useCallback((reason?: string) => {
     setUpgradeModal({ open: true, reason });
   }, []);
 
   const handleUnlockPro = useCallback(() => {
-    setData((prev) => ({ ...prev, isPro: true }));
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const farFuture = new Date(
+      now.getTime() + 3650 * 24 * 60 * 60 * 1000
+    ).toISOString();
+    setData((prev) => {
+      const nextData: AppData = {
+        ...prev,
+        isPro: true,
+        proSubscription: {
+          active: true,
+          source: 'manual_key',
+          verifiedAt: nowIso,
+          validUntil: farFuture,
+        },
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
     notify(
       'success',
       'Welcome to TabTally Pro!',
-      'Unlimited quotes, estimates & invoices, logo branding, Google Drive sync, and clean PDFs are unlocked.'
+      'Unlimited quotes, estimates & invoices, logo branding, Google Drive sync, and Desktop Web access are unlocked.'
     );
+  }, [notify, scheduleSilentAutoBackup]);
+
+  const handleSubscribePlay = useCallback(async () => {
+    const res = await purchaseGooglePlaySubscription();
+    if (res.cancelled) return;
+    if (res.pending) {
+      notify(
+        'info',
+        'Payment Pending',
+        'Google Play is finishing your payment. TabTally Pro will unlock automatically as soon as it clears.'
+      );
+      return;
+    }
+    if (res.purchased) {
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const validUntilIso = new Date(
+        now.getTime() + 35 * 24 * 60 * 60 * 1000
+      ).toISOString();
+      setData((prev) => {
+        const nextData: AppData = {
+          ...prev,
+          proSubscription: {
+            active: true,
+            source: 'google_play',
+            productId: res.productId || PLAY_SUBSCRIPTION_ID,
+            verifiedAt: nowIso,
+            validUntil: validUntilIso,
+          },
+        };
+        scheduleSilentAutoBackup(nextData);
+        return nextData;
+      });
+      setUpgradeModal({ open: false });
+      notify(
+        'success',
+        'TabTally Pro Active!',
+        'Thank you for subscribing! Sign in to Google Drive in Settings to unlock Desktop Web automatically.'
+      );
+    }
+  }, [notify, scheduleSilentAutoBackup]);
+
+  const handleRestorePlay = useCallback(async () => {
+    await syncGooglePlayStatus(true);
+  }, [syncGooglePlayStatus]);
+
+  const handleManagePlay = useCallback(async () => {
+    try {
+      await openGooglePlaySubscriptions();
+    } catch (err) {
+      notify(
+        'error',
+        'Could not open Google Play',
+        err instanceof Error ? err.message : 'Open Google Play → Payments & subscriptions.'
+      );
+    }
   }, [notify]);
 
   // Tab navigation
@@ -637,19 +822,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Document creation limit check
+  // 30-day free trial / subscription gate for creating new documents (existing docs always remain viewable & exportable)
   const ensureCanCreateDocument = useCallback(
     (actionLabel: string): boolean => {
-      if (data.isPro) return true;
-      if (usedDocs >= FREE_DOCUMENT_LIMIT) {
-        openUpgrade(
-          `You've reached the Free Tier limit of ${FREE_DOCUMENT_LIMIT} documents (${usedDocs}/${FREE_DOCUMENT_LIMIT}). Upgrade to TabTally Pro to ${actionLabel}.`
-        );
-        return false;
-      }
-      return true;
+      if (access.hasFullAccess) return true;
+      openUpgrade(
+        `Your 30-day free trial has ended. Existing quotes & invoices remain readable and exportable forever — subscribe for ${
+          playPriceLabel || MONTHLY_PRICE_USD
+        }/month to ${actionLabel}.`
+      );
+      return false;
     },
-    [data.isPro, usedDocs, openUpgrade]
+    [access.hasFullAccess, openUpgrade, playPriceLabel]
   );
 
   const handleStartNewQuote = (
@@ -1343,7 +1527,7 @@ export default function App() {
         kind: 'quote',
         doc: quote,
         business: data.business,
-        isPro: data.isPro,
+        isPro: access.hasFullAccess,
       });
       notify('success', `Downloaded ${filename}`, 'Ready to text or email to your client.');
     } catch (err) {
@@ -1361,7 +1545,7 @@ export default function App() {
         kind: 'invoice',
         doc: invoice,
         business: data.business,
-        isPro: data.isPro,
+        isPro: access.hasFullAccess,
         asReceipt,
       });
       notify(
@@ -1386,7 +1570,7 @@ export default function App() {
         kind: 'quote',
         doc: quote,
         business: data.business,
-        isPro: data.isPro,
+        isPro: access.hasFullAccess,
       });
       notify(
         'success',
@@ -1409,7 +1593,7 @@ export default function App() {
         kind: 'invoice',
         doc: invoice,
         business: data.business,
-        isPro: data.isPro,
+        isPro: access.hasFullAccess,
         asReceipt,
       });
       notify(
@@ -1780,10 +1964,6 @@ export default function App() {
   };
 
   const handleClickHeaderCloud = () => {
-    if (!data.isPro) {
-      openUpgrade('Google Drive Cloud Backup & Auto-Sync is available in TabTally Pro.');
-      return;
-    }
     if (isOnline && isDriveLinked && cloudStatus === 'needs_refresh') {
       void handleBackupNow();
       return;
@@ -1796,6 +1976,23 @@ export default function App() {
         .getElementById('google-drive-backup-section')
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 80);
+  };
+
+  const handleSyncDriveForPro = async () => {
+    if (isDriveLinked) {
+      await handleBackupNow();
+    } else {
+      await handleConnectDrive(false);
+    }
+    // Check updated state on next tick via ref
+    if (getAccessState(dataRef.current).isSubscribed) {
+      setUpgradeModal({ open: false });
+      notify(
+        'success',
+        'Desktop Web Pro Unlocked!',
+        'Your Android Google Play subscription synced via Google Drive.'
+      );
+    }
   };
 
   const activeQuote =
@@ -1835,7 +2032,9 @@ export default function App() {
       <Header
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        isPro={data.isPro}
+        isPro={access.isSubscribed}
+        isTrialActive={access.isTrialActive}
+        trialDaysRemaining={access.trialDaysRemaining}
         cloudStatus={isOnline ? cloudStatus : 'offline'}
         isOnline={isOnline}
         canNativeInstall={Boolean(deferredPrompt)}
@@ -2005,8 +2204,9 @@ export default function App() {
           <QuotesListView
             quotes={data.quotes}
             currency={data.business.currency}
-            isPro={data.isPro}
-            usedDocs={usedDocs}
+            isPro={access.isSubscribed}
+            isTrialActive={access.isTrialActive}
+            trialDaysRemaining={access.trialDaysRemaining}
             onboarding={onboardingChecklist}
             onCreateNew={(docType) => handleStartNewQuote(docType)}
             onOpenQuote={(q) => setScreen({ type: 'quote-detail', quoteId: q.id })}
@@ -2058,8 +2258,9 @@ export default function App() {
           />
         ) : (
           <SettingsView
-            isPro={data.isPro}
-            usedDocs={usedDocs}
+            isPro={access.hasFullAccess}
+            access={access}
+            playPriceLabel={playPriceLabel}
             business={data.business}
             serviceCatalog={data.serviceCatalog}
             googleDrive={data.googleDrive}
@@ -2139,7 +2340,7 @@ export default function App() {
         mode={emailModal.mode}
         asReceipt={emailModal.asReceipt}
         business={data.business}
-        isPro={data.isPro}
+        isPro={access.hasFullAccess}
         onClose={() =>
           setEmailModal({
             open: false,
@@ -2158,7 +2359,7 @@ export default function App() {
         kind={shareModal.kind}
         doc={shareModal.doc}
         business={data.business}
-        isPro={data.isPro}
+        isPro={access.hasFullAccess}
         onClose={() => setShareModal({ open: false, kind: 'quote', doc: null })}
         onShared={(msg) => notify('success', 'Ready to Share', msg)}
       />
@@ -2255,9 +2456,15 @@ export default function App() {
       <UpgradeModal
         isOpen={upgradeModal.open}
         reason={upgradeModal.reason}
-        usedDocs={usedDocs}
+        access={access}
+        playPriceLabel={playPriceLabel}
+        isDriveLinked={isDriveLinked}
         onClose={() => setUpgradeModal({ open: false })}
         onUnlockPro={handleUnlockPro}
+        onSubscribePlay={handleSubscribePlay}
+        onRestorePlay={handleRestorePlay}
+        onManagePlay={handleManagePlay}
+        onSyncDriveForPro={handleSyncDriveForPro}
       />
 
       <InstallModal

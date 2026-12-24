@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeFileSharePlugin.class);
+        registerPlugin(GooglePlayBillingPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Keep WebView below top status bar / camera cutout and above bottom gesture bar (Android 15/16 edge-to-edge).

@@ -18,6 +18,8 @@ interface HeaderProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   isPro: boolean;
+  isTrialActive?: boolean;
+  trialDaysRemaining?: number;
   cloudStatus: CloudStatus;
   isOnline: boolean;
   canNativeInstall: boolean;
@@ -32,6 +34,8 @@ export function Header({
   activeTab,
   onSelectTab,
   isPro,
+  isTrialActive = false,
+  trialDaysRemaining = 0,
   cloudStatus,
   isOnline,
   canNativeInstall,
@@ -216,17 +220,28 @@ export function Header({
             </span>
           </button>
 
-          {/* Go Pro Crown Badge / Pro Active Badge */}
+          {/* Go Pro / Trial / Pro Active Badge */}
           {isPro ? (
             <button
               type="button"
               id="header-pro-active-btn"
-              onClick={() => onSelectTab('settings')}
+              onClick={() => onOpenUpgrade()}
               title="TabTally Pro Active"
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-2.5 sm:px-3 py-2 text-xs font-bold text-emerald-800 whitespace-nowrap transition-colors hover:bg-emerald-100"
             >
               <Crown className="h-4 w-4 text-emerald-600 shrink-0" />
               <span>PRO</span>
+            </button>
+          ) : isTrialActive ? (
+            <button
+              type="button"
+              id="header-trial-badge-btn"
+              onClick={() => onOpenUpgrade()}
+              title={`30-Day Free Trial: ${trialDaysRemaining} day(s) remaining — all features unlocked`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-50 border border-blue-200 px-2.5 sm:px-3 py-2 text-xs font-bold text-blue-800 whitespace-nowrap transition-colors hover:bg-blue-100"
+            >
+              <Crown className="h-4 w-4 text-blue-600 shrink-0" />
+              <span>Trial &bull; {trialDaysRemaining}d</span>
             </button>
           ) : (
             <button
@@ -236,7 +251,7 @@ export function Header({
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-2.5 sm:px-3 py-2 text-xs font-bold text-slate-950 whitespace-nowrap shadow-sm transition-all hover:from-amber-500 hover:to-amber-600 active:scale-[0.98]"
             >
               <Crown className="h-4 w-4 text-slate-950 shrink-0" />
-              <span>Go Pro</span>
+              <span>Subscribe</span>
             </button>
           )}
         </div>

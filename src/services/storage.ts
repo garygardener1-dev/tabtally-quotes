@@ -145,6 +145,16 @@ export function loadAppData(): AppData {
     return {
       version: 3,
       isPro: Boolean(parsed.isPro),
+      trialStartedAt:
+        typeof parsed.trialStartedAt === 'string' && parsed.trialStartedAt
+          ? parsed.trialStartedAt
+          : new Date().toISOString(),
+      proSubscription:
+        parsed.proSubscription &&
+        typeof parsed.proSubscription === 'object' &&
+        typeof parsed.proSubscription.verifiedAt === 'string'
+          ? parsed.proSubscription
+          : null,
       setupCompleted:
         typeof parsed.setupCompleted === 'boolean' ? parsed.setupCompleted : true,
       business: {
@@ -224,6 +234,8 @@ export function buildBackupPayload(data: AppData): BackupPayload {
     app: 'tabtally-quotes',
     version: 3,
     exportedAt: new Date().toISOString(),
+    trialStartedAt: data.trialStartedAt,
+    proSubscription: data.proSubscription ?? null,
     business: data.business,
     businessUpdatedAt: data.businessUpdatedAt,
     serviceCatalog: data.serviceCatalog,
@@ -256,6 +268,10 @@ export function validateBackupPayload(input: unknown): BackupPayload {
   }
 
   const biz = obj.business as Partial<AppData['business']>;
+  const rawSub =
+    obj.proSubscription && typeof obj.proSubscription === 'object'
+      ? (obj.proSubscription as AppData['proSubscription'])
+      : null;
 
   return {
     app: 'tabtally-quotes',
@@ -264,10 +280,21 @@ export function validateBackupPayload(input: unknown): BackupPayload {
       typeof obj.exportedAt === 'string'
         ? obj.exportedAt
         : new Date().toISOString(),
+    trialStartedAt:
+      typeof obj.trialStartedAt === 'string' && obj.trialStartedAt
+        ? obj.trialStartedAt
+        : undefined,
+    proSubscription:
+      rawSub && typeof rawSub.verifiedAt === 'string' ? rawSub : null,
     business: {
       ...DEFAULT_BUSINESS_PROFILE,
       ...biz,
       taxInclusive: Boolean(biz.taxInclusive),
+      ownerSignature:
+        biz.ownerSignature && typeof biz.ownerSignature.dataUrl === 'string'
+          ? biz.ownerSignature
+          : null,
+      includeOwnerSignatureOnPdf: biz.includeOwnerSignatureOnPdf !== false,
       savedTerms: migrateSavedTerms(biz.savedTerms),
       currency: normalizeCurrencyCode(biz.currency),
       docStyle: {

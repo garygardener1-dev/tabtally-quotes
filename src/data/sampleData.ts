@@ -10,6 +10,9 @@ import type {
 import { addDaysISO, todayISO } from '../utils/calculations';
 
 export const FREE_DOCUMENT_LIMIT = 3;
+export const TRIAL_DURATION_DAYS = 30;
+export const MONTHLY_PRICE_USD = '$1.50';
+export const PLAY_SUBSCRIPTION_ID = 'tabtally_quotes_pro_monthly';
 export const PRO_UNLOCK_CODE = 'TABTALLYPRO';
 
 export const DEFAULT_TERMS_SNIPPETS: SavedTermSnippet[] = [
@@ -286,15 +289,18 @@ export function createSampleInvoices(
 
 export function createInitialAppData(): AppData {
   const business = { ...DEFAULT_BUSINESS_PROFILE };
+  const now = new Date().toISOString();
   return {
     version: 3,
     isPro: false,
+    trialStartedAt: now,
+    proSubscription: null,
     setupCompleted: false,
     business,
     serviceCatalog: GENERAL_SERVICE_PRESETS.map((p) => ({ ...p })),
-    clients: createSampleClients(),
-    quotes: createSampleQuotes(business),
-    invoices: createSampleInvoices(business),
+    clients: createSampleClients(now),
+    quotes: createSampleQuotes(business, now),
+    invoices: createSampleInvoices(business, now),
     nextQuoteSeq: 1001,
     nextEstimateSeq: 1001,
     nextInvoiceSeq: 1001,

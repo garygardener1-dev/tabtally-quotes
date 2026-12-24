@@ -217,9 +217,19 @@ export interface GoogleDriveSettings {
   lastBackupSizeKb: number | null;
 }
 
+export interface ProSubscriptionSync {
+  active: boolean;
+  source: 'google_play' | 'manual_key';
+  productId?: string;
+  verifiedAt: string;
+  validUntil: string;
+}
+
 export interface AppData {
   version: number;
   isPro: boolean;
+  trialStartedAt?: string;
+  proSubscription?: ProSubscriptionSync | null;
   setupCompleted?: boolean;
   business: BusinessProfile;
   businessUpdatedAt?: string;
@@ -238,6 +248,8 @@ export interface BackupPayload {
   app: 'tabtally-quotes';
   version: number;
   exportedAt: string;
+  trialStartedAt?: string;
+  proSubscription?: ProSubscriptionSync | null;
   business: BusinessProfile;
   businessUpdatedAt?: string;
   serviceCatalog?: ServicePreset[];

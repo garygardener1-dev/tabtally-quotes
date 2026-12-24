@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CurrencyCode, Quote, QuoteDocType, QuoteStatus } from '../types';
-import { FREE_DOCUMENT_LIMIT } from '../data/sampleData';
+import { MONTHLY_PRICE_USD, TRIAL_DURATION_DAYS } from '../data/sampleData';
 import {
   calculateTotals,
   formatDisplayDate,
@@ -36,7 +36,8 @@ interface QuotesListViewProps {
   quotes: Quote[];
   currency: CurrencyCode;
   isPro: boolean;
-  usedDocs: number;
+  isTrialActive?: boolean;
+  trialDaysRemaining?: number;
   onboarding?: OnboardingChecklistState;
   onCreateNew: (docType: QuoteDocType) => void;
   onOpenQuote: (quote: Quote) => void;
@@ -51,7 +52,8 @@ export function QuotesListView({
   quotes,
   currency,
   isPro,
-  usedDocs,
+  isTrialActive = false,
+  trialDaysRemaining = 0,
   onboarding,
   onCreateNew,
   onOpenQuote,
@@ -292,24 +294,53 @@ export function QuotesListView({
         </section>
       )}
 
-      {/* Free Tier Meter Banner */}
+      {/* 30-Day Free Trial / Subscription Status Banner */}
       {!isPro && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/70 px-4 py-3">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+            isTrialActive
+              ? 'border-blue-200/80 bg-blue-50/70'
+              : 'border-amber-200 bg-amber-50/90'
+          }`}
+        >
           <div className="flex items-center gap-3">
-            <div className="h-2.5 w-24 overflow-hidden rounded-full bg-blue-200/80">
-              <div
-                className="h-full rounded-full bg-blue-600 transition-all"
-                style={{
-                  width: `${Math.min(100, (usedDocs / FREE_DOCUMENT_LIMIT) * 100)}%`,
-                }}
-              />
-            </div>
-            <p className="text-xs sm:text-sm font-semibold text-blue-950">
-              Free Plan: <span className="font-mono">{usedDocs}/{FREE_DOCUMENT_LIMIT}</span>{' '}
-              documents used{' '}
-              <span className="font-normal text-blue-800">
-                (sample docs don&apos;t count)
-              </span>
+            {isTrialActive && (
+              <div className="h-2.5 w-20 overflow-hidden rounded-full bg-blue-200/80 shrink-0">
+                <div
+                  className="h-full rounded-full bg-blue-600 transition-all"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.max(5, (trialDaysRemaining / TRIAL_DURATION_DAYS) * 100)
+                    )}%`,
+                  }}
+                />
+              </div>
+            )}
+            <p
+              className={`text-xs sm:text-sm font-semibold ${
+                isTrialActive ? 'text-blue-950' : 'text-amber-950'
+              }`}
+            >
+              {isTrialActive ? (
+                <>
+                  Free Trial:{' '}
+                  <span className="font-mono">
+                    {trialDaysRemaining} day{trialDaysRemaining === 1 ? '' : 's'}
+                  </span>{' '}
+                  left{' '}
+                  <span className="font-normal text-blue-800">
+                    (all features unlocked • {MONTHLY_PRICE_USD}/mo after)
+                  </span>
+                </>
+              ) : (
+                <>
+                  Your 30-day free trial has ended{' '}
+                  <span className="font-normal text-amber-900">
+                    — existing quotes &amp; invoices stay viewable &amp; exportable
+                  </span>
+                </>
+              )}
             </p>
           </div>
           <button
@@ -318,7 +349,7 @@ export function QuotesListView({
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-500 transition-colors"
           >
             <Crown className="h-3.5 w-3.5" />
-            Unlock Unlimited
+            {isTrialActive ? `Subscribe (${MONTHLY_PRICE_USD}/mo)` : `Subscribe — ${MONTHLY_PRICE_USD}/mo`}
           </button>
         </div>
       )}
