@@ -57,6 +57,7 @@ import { getEffectiveGoogleClientId } from '../services/googleDrive';
 import { ProBadge } from './StatusBadge';
 import { DocumentDesignCard } from './DocumentDesignCard';
 import { TaxModeExplainer } from './TaxModeExplainer';
+import { NumericInput } from './NumericInput';
 
 export type SettingsSectionTab = 'business' | 'templates' | 'payments' | 'sync';
 
@@ -615,18 +616,13 @@ export function SettingsView({
                   <label htmlFor="biz-tax-rate" className="label-text">
                     Tax Percentage (%)
                   </label>
-                  <input
+                  <NumericInput
                     id="biz-tax-rate"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
                     value={business.taxRate}
-                    onChange={(e) =>
-                      onUpdateBusiness({
-                        taxRate: Math.max(0, parseFloat(e.target.value) || 0),
-                      })
-                    }
+                    onChange={(val) => onUpdateBusiness({ taxRate: val })}
+                    min={0}
+                    max={100}
+                    placeholder="0"
                     className="input-field font-mono"
                   />
                 </div>

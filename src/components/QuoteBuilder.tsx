@@ -53,6 +53,7 @@ import { getElapsedSeconds, loadJobTimer } from '../utils/jobTimer';
 import { JobTimerWidget } from './JobTimerWidget';
 import { TermsSnippetsBar } from './TermsSnippetsBar';
 import { TaxModeExplainer } from './TaxModeExplainer';
+import { NumericInput } from './NumericInput';
 
 const MAX_PHOTOS_PER_DOC = 8;
 
@@ -827,17 +828,13 @@ export function QuoteBuilder({
                         <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Qty / Hrs
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.25"
+                        <NumericInput
                           value={item.quantity}
-                          onChange={(e) =>
-                            updateItem(item.id, {
-                              quantity: parseFloat(e.target.value) || 0,
-                            })
-                          }
+                          onChange={(val) => updateItem(item.id, { quantity: val })}
+                          min={0}
+                          placeholder="1"
                           className="input-field mt-1 font-mono"
+                          aria-label={`Quantity for item ${idx + 1}`}
                         />
                       </div>
 
@@ -845,17 +842,14 @@ export function QuoteBuilder({
                         <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Unit Price ({currencyOpt.code})
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
+                        <NumericInput
                           value={item.unitPrice}
-                          onChange={(e) =>
-                            updateItem(item.id, {
-                              unitPrice: parseFloat(e.target.value) || 0,
-                            })
-                          }
+                          onChange={(val) => updateItem(item.id, { unitPrice: val })}
+                          min={0}
+                          emptyWhenZero
+                          placeholder="0.00"
                           className="input-field mt-1 font-mono"
+                          aria-label={`Unit price for item ${idx + 1}`}
                         />
                       </div>
 
@@ -1202,14 +1196,13 @@ export function QuoteBuilder({
                 <label htmlFor="quote-tax-rate" className="label-text">
                   Tax Rate (%)
                 </label>
-                <input
+                <NumericInput
                   id="quote-tax-rate"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
                   value={taxRate}
-                  onChange={(e) => setTaxRate(parseFloat(e.target.value) || 0)}
+                  onChange={setTaxRate}
+                  min={0}
+                  max={100}
+                  placeholder="0"
                   className="input-field font-mono"
                 />
               </div>
@@ -1328,16 +1321,13 @@ export function QuoteBuilder({
                       {currencyOpt.symbol.trim()}
                     </button>
                   </div>
-                  <input
+                  <NumericInput
                     id="doc-discount-input"
-                    type="number"
-                    min="0"
+                    value={discountValue}
+                    onChange={setDiscountValue}
+                    min={0}
                     max={discountType === 'percent' ? 100 : undefined}
-                    step="0.01"
-                    value={discountValue || ''}
-                    onChange={(e) =>
-                      setDiscountValue(Math.max(0, parseFloat(e.target.value) || 0))
-                    }
+                    emptyWhenZero
                     placeholder="0"
                     className="input-field font-mono"
                   />
@@ -1350,15 +1340,12 @@ export function QuoteBuilder({
                   <label htmlFor="invoice-deposit-input" className="label-text">
                     Deposit / Amount Already Paid ({currencyOpt.code})
                   </label>
-                  <input
+                  <NumericInput
                     id="invoice-deposit-input"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={amountPaid || ''}
-                    onChange={(e) =>
-                      setAmountPaid(Math.max(0, parseFloat(e.target.value) || 0))
-                    }
+                    value={amountPaid}
+                    onChange={setAmountPaid}
+                    min={0}
+                    emptyWhenZero
                     placeholder="0.00"
                     className="input-field font-mono"
                   />

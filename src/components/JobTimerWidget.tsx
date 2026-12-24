@@ -17,6 +17,7 @@ import {
   secondsToBillableHours,
   type JobTimerState,
 } from '../utils/jobTimer';
+import { NumericInput } from './NumericInput';
 
 interface JobTimerWidgetProps {
   currency: CurrencyCode;
@@ -212,18 +213,17 @@ export function JobTimerWidget({
               <label htmlFor="job-timer-rate" className="label-text text-[11px]">
                 Hourly Rate ({currency})
               </label>
-              <input
+              <NumericInput
                 id="job-timer-rate"
-                type="number"
-                min="0"
-                step="0.5"
-                value={timer.hourlyRate === 0 ? '' : timer.hourlyRate}
-                onChange={(e) =>
+                value={timer.hourlyRate}
+                onChange={(val) =>
                   setTimer((prev) => ({
                     ...prev,
-                    hourlyRate: Math.max(0, Number(e.target.value) || 0),
+                    hourlyRate: val,
                   }))
                 }
+                min={0}
+                emptyWhenZero
                 placeholder="75"
                 className="input-field py-2 text-xs font-mono bg-white"
               />

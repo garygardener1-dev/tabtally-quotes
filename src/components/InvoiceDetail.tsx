@@ -53,6 +53,7 @@ import {
   DOCUMENT_LANGUAGES,
   normalizeDocLanguage,
 } from '../utils/docLanguages';
+import { NumericInput } from './NumericInput';
 import {
   isValidPaymentUrl,
   resolveInvoicePayment,
@@ -1009,21 +1010,19 @@ export function InvoiceDetail({
               >
                 Deposit / Partial Payment ({invoice.currency})
               </label>
-              <input
+              <NumericInput
                 id="invoice-detail-deposit-input"
-                type="number"
-                min="0"
-                max={totals.total}
-                step="0.01"
-                value={invoice.amountPaid || ''}
-                onChange={(e) => {
-                  const val = Math.max(0, parseFloat(e.target.value) || 0);
+                value={invoice.amountPaid || 0}
+                onChange={(val) => {
                   onUpdateInvoice({
                     ...invoice,
                     amountPaid: Math.min(totals.total, val),
                     updatedAt: new Date().toISOString(),
                   });
                 }}
+                min={0}
+                max={totals.total}
+                emptyWhenZero
                 placeholder="0.00"
                 className="input-field py-2 text-xs font-mono"
               />

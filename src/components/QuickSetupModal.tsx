@@ -16,6 +16,7 @@ import type {
 } from '../types';
 import { CURRENCIES } from '../utils/calculations';
 import { TaxModeExplainer } from './TaxModeExplainer';
+import { NumericInput } from './NumericInput';
 
 type RegionId = 'US' | 'CA' | 'UK' | 'EU' | 'AU' | 'NZ' | 'OTHER';
 
@@ -447,16 +448,13 @@ export function QuickSetupModal({
                   <label htmlFor="setup-tax-rate" className="label-text">
                     Tax Rate (%)
                   </label>
-                  <input
+                  <NumericInput
                     id="setup-tax-rate"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.001"
                     value={taxRate}
-                    onChange={(e) =>
-                      setTaxRate(Math.max(0, parseFloat(e.target.value) || 0))
-                    }
+                    onChange={setTaxRate}
+                    min={0}
+                    max={100}
+                    placeholder="0"
                     className="input-field font-mono text-xs sm:text-sm"
                   />
                 </div>
