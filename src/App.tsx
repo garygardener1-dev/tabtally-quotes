@@ -68,7 +68,10 @@ import { QuoteDetail } from './components/QuoteDetail';
 import { InvoicesListView } from './components/InvoicesListView';
 import { InvoiceDetail } from './components/InvoiceDetail';
 import { ClientsView } from './components/ClientsView';
-import { SettingsView } from './components/SettingsView';
+import {
+  SettingsView,
+  type SettingsSectionTab,
+} from './components/SettingsView';
 import { UpgradeModal } from './components/UpgradeModal';
 import { InstallModal } from './components/InstallModal';
 import { SendEmailModal } from './components/SendEmailModal';
@@ -105,6 +108,8 @@ type ScreenView =
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [activeTab, setActiveTab] = useState<NavTab>('quotes');
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSectionTab>('business');
   const [screen, setScreen] = useState<ScreenView>({ type: 'list' });
 
   // Modals
@@ -1205,6 +1210,7 @@ export default function App() {
   };
 
   const handleManageTerms = () => {
+    setSettingsSection('templates');
     setActiveTab('settings');
     setScreen({ type: 'list' });
     window.setTimeout(() => {
@@ -1632,6 +1638,7 @@ export default function App() {
       openUpgrade('Google Drive Cloud Backup & Auto-Sync is available in TabTally Pro.');
       return;
     }
+    setSettingsSection('sync');
     setActiveTab('settings');
     setScreen({ type: 'list' });
     window.setTimeout(() => {
@@ -1650,6 +1657,28 @@ export default function App() {
     screen.type === 'invoice-detail'
       ? data.invoices.find((i) => i.id === screen.invoiceId) || null
       : null;
+
+  const onboardingChecklist = {
+    businessConfigured:
+      data.business.name.trim() !== '' &&
+      data.business.name !== 'Apex Field Services',
+    brandingConfigured: Boolean(
+      data.business.logoBase64 ||
+        (data.business.docStyle &&
+          (data.business.docStyle.template !== 'modern' ||
+            data.business.docStyle.accentColor !== '#2563eb' ||
+            (data.business.docStyle.defaultLanguage &&
+              data.business.docStyle.defaultLanguage !== 'en')))
+    ),
+    firstDocCreated: usedDocs > 0,
+    onOpenQuickSetup: () => setQuickSetupOpen(true),
+    onOpenDesignSettings: () => {
+      setSettingsSection('templates');
+      setActiveTab('settings');
+      setScreen({ type: 'list' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -1691,6 +1720,7 @@ export default function App() {
             onSave={handleSaveQuote}
             onAddToCatalog={handleAddToCatalog}
             onManageCatalog={() => {
+              setSettingsSection('templates');
               setActiveTab('settings');
               setScreen({ type: 'list' });
               window.setTimeout(() => {
@@ -1719,6 +1749,7 @@ export default function App() {
             onSaveInvoice={handleSaveDirectInvoice}
             onAddToCatalog={handleAddToCatalog}
             onManageCatalog={() => {
+              setSettingsSection('templates');
               setActiveTab('settings');
               setScreen({ type: 'list' });
               window.setTimeout(() => {
@@ -1808,6 +1839,7 @@ export default function App() {
             }}
             onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
             onGoToPaymentSettings={() => {
+              setSettingsSection('payments');
               setActiveTab('settings');
               setScreen({ type: 'list' });
               window.setTimeout(() => {
@@ -1825,6 +1857,7 @@ export default function App() {
             currency={data.business.currency}
             isPro={data.isPro}
             usedDocs={usedDocs}
+            onboarding={onboardingChecklist}
             onCreateNew={(docType) => handleStartNewQuote(docType)}
             onOpenQuote={(q) => setScreen({ type: 'quote-detail', quoteId: q.id })}
             onDownloadPdf={handleDownloadQuotePdf}
@@ -1883,6 +1916,8 @@ export default function App() {
             isDriveConnected={isDriveConnected}
             isOnline={isOnline}
             backupSizeKb={backupSizeKb}
+            activeSection={settingsSection}
+            onChangeSection={setSettingsSection}
             onUpdateBusiness={handleUpdateBusiness}
             onUpdateServiceCatalog={handleUpdateServiceCatalog}
             onUpdateGoogleDrive={handleUpdateGoogleDrive}

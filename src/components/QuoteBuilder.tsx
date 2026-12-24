@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookmarkPlus,
   Calendar,
   Camera,
   Check,
+  Clock,
+  FileText,
   Globe,
   ImagePlus,
   Loader2,
@@ -47,11 +49,24 @@ import {
 } from '../utils/calculations';
 import { DOCUMENT_LANGUAGES, normalizeDocLanguage } from '../utils/docLanguages';
 import { resizeJobPhotoFile } from '../utils/imageResize';
+import { getElapsedSeconds, loadJobTimer } from '../utils/jobTimer';
 import { JobTimerWidget } from './JobTimerWidget';
 import { TermsSnippetsBar } from './TermsSnippetsBar';
 import { TaxModeExplainer } from './TaxModeExplainer';
 
 const MAX_PHOTOS_PER_DOC = 8;
+
+function isTextInputEl(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'INPUT') {
+    const type = (el as HTMLInputElement).type.toLowerCase();
+    return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(
+      type
+    );
+  }
+  return el.isContentEditable;
+}
 
 interface QuoteBuilderProps {
   mode?: 'quote' | 'invoice';
@@ -182,9 +197,35 @@ export function QuoteBuilder({
   );
   const [savedItemIds, setSavedItemIds] = useState<Set<string>>(() => new Set());
   const [showTaxLangOptions, setShowTaxLangOptions] = useState(false);
+  const [showJobTimer, setShowJobTimer] = useState<boolean>(() => {
+    const saved = loadJobTimer();
+    return saved.isRunning || getElapsedSeconds(saved) > 0;
+  });
+  const [showPhotosSection, setShowPhotosSection] = useState<boolean>(
+    () => Array.isArray(existingDoc?.photos) && existingDoc.photos.length > 0
+  );
+  const [showTermsClauses, setShowTermsClauses] = useState(false);
+  const [isTypingInput, setIsTypingInput] = useState(false);
   const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      if (isTextInputEl(e.target)) setIsTypingInput(true);
+    };
+    const onFocusOut = () => {
+      window.setTimeout(() => {
+        setIsTypingInput(isTextInputEl(document.activeElement));
+      }, 60);
+    };
+    window.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focusout', onFocusOut);
+    return () => {
+      window.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -482,7 +523,7 @@ export function QuoteBuilder({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 pb-8">
+    <form onSubmit={handleSubmit} className="space-y-6 pb-24 lg:pb-8">
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -675,36 +716,53 @@ export function QuoteBuilder({
 
           {/* Itemized Line Items */}
           <section className="card-surface p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">
                 Line Items ({items.length})
               </h2>
-              <button
-                type="button"
-                id="add-custom-item-btn"
-                onClick={handleAddCustomItem}
-                className="btn-secondary py-2 px-3 text-xs"
-              >
-                <Plus className="h-4 w-4 text-blue-600" />
-                Add Custom Item
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  id="toggle-job-timer-btn"
+                  onClick={() => setShowJobTimer((prev) => !prev)}
+                  className={`btn-secondary py-2 px-3 text-xs ${
+                    showJobTimer
+                      ? 'border-blue-300 bg-blue-50 text-blue-800'
+                      : ''
+                  }`}
+                >
+                  <Clock className="h-4 w-4 text-blue-600" />
+                  {showJobTimer ? 'Hide Timer' : 'Job Timer'}
+                </button>
+                <button
+                  type="button"
+                  id="add-custom-item-btn"
+                  onClick={handleAddCustomItem}
+                  className="btn-secondary py-2 px-3 text-xs"
+                >
+                  <Plus className="h-4 w-4 text-blue-600" />
+                  Add Item
+                </button>
+              </div>
             </div>
 
-            <JobTimerWidget
-              currency={currency}
-              onAddTrackedLineItem={(tracked) =>
-                setItems((prev) => [
-                  ...prev,
-                  {
-                    id: generateId('item'),
-                    description: tracked.description,
-                    quantity: tracked.quantity,
-                    unitPrice: tracked.unitPrice,
-                    taxable: true,
-                  },
-                ])
-              }
-            />
+            {showJobTimer && (
+              <JobTimerWidget
+                currency={currency}
+                onAddTrackedLineItem={(tracked) =>
+                  setItems((prev) => [
+                    ...prev,
+                    {
+                      id: generateId('item'),
+                      description: tracked.description,
+                      quantity: tracked.quantity,
+                      unitPrice: tracked.unitPrice,
+                      taxable: true,
+                    },
+                  ])
+                }
+              />
+            )}
 
             <div className="space-y-3">
               {items.map((item, idx) => {
@@ -832,146 +890,186 @@ export function QuoteBuilder({
             </div>
           </section>
 
-          {/* Job Site & Reference Photos */}
-          <section className="card-surface p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Camera className="h-5 w-5 text-blue-600" />
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Job Site Photos ({photos.length}/{MAX_PHOTOS_PER_DOC})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Attach site photos, parts, or before-work notes — included automatically in the PDF
-                  </p>
+          {/* Job Site & Reference Photos (Collapsible when empty for clean fast quoting) */}
+          <section className="card-surface p-4 sm:p-5 space-y-4">
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePhotoFilesSelected}
+              className="hidden"
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handlePhotoFilesSelected}
+              className="hidden"
+            />
+
+            {!showPhotosSection && photos.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Camera className="h-5 w-5 text-blue-600 shrink-0" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Job-Site Photos (Optional)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Attach up to {MAX_PHOTOS_PER_DOC} site or equipment photos to the PDF
+                    </p>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handlePhotoFilesSelected}
-                  className="hidden"
-                />
-                <input
-                  ref={galleryInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handlePhotoFilesSelected}
-                  className="hidden"
-                />
-
                 <button
                   type="button"
-                  id="take-site-photo-btn"
-                  onClick={() => void handleTakePhotoClick()}
-                  disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
+                  id="expand-site-photos-btn"
+                  onClick={() => setShowPhotosSection(true)}
                   className="btn-secondary py-2 px-3 text-xs"
                 >
-                  {isProcessingPhotos ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  ) : (
-                    <Camera className="h-4 w-4 text-blue-600" />
-                  )}
-                  Take Photo
-                </button>
-                <button
-                  type="button"
-                  id="upload-site-photos-btn"
-                  onClick={() => galleryInputRef.current?.click()}
-                  disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
-                  className="btn-secondary py-2 px-3 text-xs"
-                >
-                  <ImagePlus className="h-4 w-4 text-blue-600" />
+                  <Plus className="h-4 w-4 text-blue-600" />
                   Add Photos
                 </button>
               </div>
-            </div>
-
-            {photoError && (
-              <p className="text-xs font-medium text-rose-600">{photoError}</p>
-            )}
-
-            {photos.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => galleryInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const dropped = e.dataTransfer?.files
-                    ? Array.from(e.dataTransfer.files)
-                    : [];
-                  void processSelectedPhotoFiles(dropped);
-                }}
-                className="w-full rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 py-6 px-4 text-center hover:border-blue-300 hover:bg-blue-50/30 transition-colors"
-              >
-                <Camera className="mx-auto h-6 w-6 text-slate-400" />
-                <p className="mt-1.5 text-xs font-semibold text-slate-700">
-                  Tap or drag &amp; drop job-site or equipment photos here
-                </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Auto-compressed so your PDF &amp; backups stay fast offline
-                </p>
-              </button>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {photos.map((photo, idx) => (
-                  <div
-                    key={photo.id}
-                    className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
-                  >
-                    <div className="relative h-40 w-full overflow-hidden rounded-xl bg-white border border-slate-200 flex items-center justify-center">
-                      <img
-                        src={photo.base64}
-                        alt={photo.caption || `Site photo ${idx + 1}`}
-                        className="max-h-full max-w-full object-contain"
-                      />
-                      <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/75 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
-                        {photo.sizeKb} KB
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removePhoto(photo.id)}
-                        aria-label={`Remove photo ${idx + 1}`}
-                        className="absolute top-2 right-2 rounded-lg bg-slate-900/75 p-1.5 text-white hover:bg-rose-600 transition-colors"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Camera className="h-5 w-5 text-blue-600" />
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Job Site Photos ({photos.length}/{MAX_PHOTOS_PER_DOC})
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Attach site photos, parts, or before-work notes — included automatically in the PDF
+                      </p>
                     </div>
-                    <input
-                      type="text"
-                      value={photo.caption}
-                      onChange={(e) => updatePhotoCaption(photo.id, e.target.value)}
-                      placeholder="Add caption (e.g. Damaged valve / Unit serial #)"
-                      className="input-field py-2 text-xs"
-                    />
                   </div>
-                ))}
-              </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      id="take-site-photo-btn"
+                      onClick={() => void handleTakePhotoClick()}
+                      disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
+                      className="btn-secondary py-2 px-3 text-xs"
+                    >
+                      {isProcessingPhotos ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                      ) : (
+                        <Camera className="h-4 w-4 text-blue-600" />
+                      )}
+                      Take Photo
+                    </button>
+                    <button
+                      type="button"
+                      id="upload-site-photos-btn"
+                      onClick={() => galleryInputRef.current?.click()}
+                      disabled={isProcessingPhotos || photos.length >= MAX_PHOTOS_PER_DOC}
+                      className="btn-secondary py-2 px-3 text-xs"
+                    >
+                      <ImagePlus className="h-4 w-4 text-blue-600" />
+                      Add Photos
+                    </button>
+                  </div>
+                </div>
+
+                {photoError && (
+                  <p className="text-xs font-medium text-rose-600">{photoError}</p>
+                )}
+
+                {photos.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const dropped = e.dataTransfer?.files
+                        ? Array.from(e.dataTransfer.files)
+                        : [];
+                      void processSelectedPhotoFiles(dropped);
+                    }}
+                    className="w-full rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 py-6 px-4 text-center hover:border-blue-300 hover:bg-blue-50/30 transition-colors"
+                  >
+                    <Camera className="mx-auto h-6 w-6 text-slate-400" />
+                    <p className="mt-1.5 text-xs font-semibold text-slate-700">
+                      Tap or drag &amp; drop job-site or equipment photos here
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Auto-compressed so your PDF &amp; backups stay fast offline
+                    </p>
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {photos.map((photo, idx) => (
+                      <div
+                        key={photo.id}
+                        className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                      >
+                        <div className="relative h-40 w-full overflow-hidden rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+                          <img
+                            src={photo.base64}
+                            alt={photo.caption || `Site photo ${idx + 1}`}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                          <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/75 px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                            {photo.sizeKb} KB
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removePhoto(photo.id)}
+                            aria-label={`Remove photo ${idx + 1}`}
+                            className="absolute top-2 right-2 rounded-lg bg-slate-900/75 p-1.5 text-white hover:bg-rose-600 transition-colors"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={photo.caption}
+                          onChange={(e) => updatePhotoCaption(photo.id, e.target.value)}
+                          placeholder="Add caption (e.g. Damaged valve / Unit serial #)"
+                          className="input-field py-2 text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </section>
 
           {/* Notes & Terms */}
           <section className="card-surface p-5 sm:p-6 space-y-3">
-            <label htmlFor="quote-notes-input" className="label-text mb-0">
-              Notes &amp; Terms
-            </label>
-            <TermsSnippetsBar
-              notes={notes}
-              savedTerms={business.savedTerms}
-              onChangeNotes={setNotes}
-              onAddSnippet={onAddTermSnippet}
-              onManageTerms={onManageTerms}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="quote-notes-input" className="label-text mb-0">
+                Notes &amp; Terms
+              </label>
+              <button
+                type="button"
+                id="toggle-terms-clauses-btn"
+                onClick={() => setShowTermsClauses((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                {showTermsClauses ? 'Hide Quick Clauses' : 'Quick Terms Clauses'}
+              </button>
+            </div>
+            {showTermsClauses && (
+              <TermsSnippetsBar
+                notes={notes}
+                savedTerms={business.savedTerms}
+                onChangeNotes={setNotes}
+                onAddSnippet={onAddTermSnippet}
+                onManageTerms={onManageTerms}
+              />
+            )}
             <textarea
               id="quote-notes-input"
               rows={3}
@@ -1364,6 +1462,41 @@ export function QuoteBuilder({
           </section>
         </div>
       </div>
+
+      {/* Sticky Mobile Total & Save Bar (auto-hides while typing so keyboard never has a gap) */}
+      {!isTypingInput && (
+        <div
+          id="mobile-sticky-save-bar"
+          className="lg:hidden fixed bottom-[62px] md:bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md px-4 py-2.5 shadow-elevated"
+        >
+          <div className="mx-auto max-w-6xl flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {isInvoiceMode && totals.amountPaid > 0
+                  ? 'Balance Due'
+                  : 'Grand Total'}
+              </span>
+              <span className="font-mono text-lg font-extrabold text-blue-700 truncate block">
+                {formatMoney(
+                  isInvoiceMode && totals.amountPaid > 0
+                    ? totals.balanceDue
+                    : totals.total,
+                  currency,
+                  true
+                )}
+              </span>
+            </div>
+            <button
+              type="submit"
+              id="save-quote-sticky-mobile-btn"
+              className="btn-primary px-5 py-2.5 text-sm shadow-sm shrink-0"
+            >
+              <Save className="h-4 w-4" />
+              {isNew ? `Save ${displayLabel}` : `Update ${displayLabel}`}
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

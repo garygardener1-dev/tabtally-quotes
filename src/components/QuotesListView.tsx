@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   Camera,
+  CheckCircle2,
   ChevronRight,
+  Circle,
   Crown,
   Download,
   FileText,
@@ -10,6 +12,8 @@ import {
   MapPin,
   Plus,
   Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import type { CurrencyCode, Quote, QuoteDocType, QuoteStatus } from '../types';
 import { FREE_DOCUMENT_LIMIT } from '../data/sampleData';
@@ -20,11 +24,20 @@ import {
 } from '../utils/calculations';
 import { DocTypeBadge, QuoteStatusBadge, SampleBadge } from './StatusBadge';
 
+export interface OnboardingChecklistState {
+  businessConfigured: boolean;
+  brandingConfigured: boolean;
+  firstDocCreated: boolean;
+  onOpenQuickSetup: () => void;
+  onOpenDesignSettings: () => void;
+}
+
 interface QuotesListViewProps {
   quotes: Quote[];
   currency: CurrencyCode;
   isPro: boolean;
   usedDocs: number;
+  onboarding?: OnboardingChecklistState;
   onCreateNew: (docType: QuoteDocType) => void;
   onOpenQuote: (quote: Quote) => void;
   onDownloadPdf: (quote: Quote) => Promise<void>;
@@ -32,11 +45,14 @@ interface QuotesListViewProps {
   onOpenUpgrade: (reason?: string) => void;
 }
 
+const CHECKLIST_DISMISSED_KEY = 'tabtally_checklist_dismissed_v1';
+
 export function QuotesListView({
   quotes,
   currency,
   isPro,
   usedDocs,
+  onboarding,
   onCreateNew,
   onOpenQuote,
   onDownloadPdf,
@@ -47,6 +63,33 @@ export function QuotesListView({
   const [typeFilter, setTypeFilter] = useState<'All' | QuoteDocType>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | QuoteStatus>('All');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [checklistDismissed, setChecklistDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CHECKLIST_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleDismissChecklist = () => {
+    setChecklistDismissed(true);
+    try {
+      localStorage.setItem(CHECKLIST_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage failure
+    }
+  };
+
+  const completedStepsCount = onboarding
+    ? [
+        onboarding.businessConfigured,
+        onboarding.brandingConfigured,
+        onboarding.firstDocCreated,
+      ].filter(Boolean).length
+    : 3;
+
+  const showChecklist =
+    Boolean(onboarding) && !checklistDismissed && completedStepsCount < 3;
 
   const stats = useMemo(() => {
     let activeTotal = 0;
@@ -142,6 +185,112 @@ export function QuotesListView({
           </button>
         </div>
       </div>
+
+      {/* Dismissible Getting Started Checklist */}
+      {showChecklist && onboarding && (
+        <section
+          id="getting-started-checklist"
+          className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50/90 via-white to-white p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Quick Start ({completedStepsCount}/3 done)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Three quick steps to get your first branded quote ready
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissChecklist}
+              aria-label="Dismiss quick start checklist"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={onboarding.onOpenQuickSetup}
+              className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                onboarding.businessConfigured
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-blue-50/40'
+              }`}
+            >
+              {onboarding.businessConfigured ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              ) : (
+                <Circle className="h-4 w-4 text-slate-300 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">
+                  1. Business &amp; Tax
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {onboarding.businessConfigured ? 'Configured' : '30-sec setup wizard'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onboarding.onOpenDesignSettings}
+              className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                onboarding.brandingConfigured
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-blue-50/40'
+              }`}
+            >
+              {onboarding.brandingConfigured ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              ) : (
+                <Circle className="h-4 w-4 text-slate-300 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">
+                  2. Logo &amp; Style
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {onboarding.brandingConfigured ? 'Customized' : 'Pick color & layout'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onCreateNew('Quote')}
+              className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                onboarding.firstDocCreated
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-blue-200 bg-blue-50/60 text-blue-950 hover:bg-blue-100/70'
+              }`}
+            >
+              {onboarding.firstDocCreated ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              ) : (
+                <Circle className="h-4 w-4 text-blue-400 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">
+                  3. First Quote
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {onboarding.firstDocCreated ? 'Created!' : 'Tap to create now'}
+                </p>
+              </div>
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Free Tier Meter Banner */}
       {!isPro && (

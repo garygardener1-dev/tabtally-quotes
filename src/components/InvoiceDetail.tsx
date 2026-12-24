@@ -21,6 +21,7 @@ import {
   Mail,
   MapPin,
   MessageSquare,
+  MoreHorizontal,
   Phone,
   QrCode,
   Receipt,
@@ -107,6 +108,7 @@ export function InvoiceDetail({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [notesDraft, setNotesDraft] = useState(invoice.notes);
   const [notesSaved, setNotesSaved] = useState(false);
   const [payLinkCopied, setPayLinkCopied] = useState(false);
@@ -146,6 +148,7 @@ export function InvoiceDetail({
   };
 
   const handleShareImage = async (asReceipt = false) => {
+    setMoreMenuOpen(false);
     setIsGeneratingImage(true);
     try {
       await onShareImage(invoice, asReceipt);
@@ -269,7 +272,7 @@ export function InvoiceDetail({
             className="btn-secondary px-3.5 py-2.5 border-emerald-200 text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100"
           >
             <MessageSquare className="h-4 w-4" />
-            Text / Share
+            Share
           </button>
 
           <button
@@ -287,53 +290,82 @@ export function InvoiceDetail({
             PDF
           </button>
 
-          <button
-            type="button"
-            id="invoice-share-image-btn"
-            onClick={() => handleShareImage(false)}
-            disabled={isGeneratingImage || isGeneratingPdf}
-            className="btn-secondary px-3.5 py-2.5 border-indigo-200 text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100"
-            title="Save or share as a crisp PNG image for WhatsApp or SMS"
-          >
-            {isGeneratingImage ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ImageIcon className="h-4 w-4" />
+          {/* Compact More Actions Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              id="invoice-more-actions-btn"
+              onClick={() => setMoreMenuOpen((prev) => !prev)}
+              aria-expanded={moreMenuOpen}
+              aria-label="More invoice actions"
+              className="btn-secondary px-3 py-2.5"
+            >
+              {isGeneratingImage ? (
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+              ) : (
+                <MoreHorizontal className="h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">More</span>
+            </button>
+
+            {moreMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setMoreMenuOpen(false)}
+                />
+                <div className="absolute right-0 mt-2 w-52 rounded-2xl border border-slate-200 bg-white shadow-elevated p-1.5 z-40 space-y-0.5">
+                  <button
+                    type="button"
+                    id="invoice-share-image-btn"
+                    onClick={() => handleShareImage(isPaid)}
+                    disabled={isGeneratingImage || isGeneratingPdf}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-800"
+                  >
+                    <ImageIcon className="h-4 w-4 text-indigo-600" />
+                    {isPaid ? 'Share Receipt Image (PNG)' : 'Share Image (PNG)'}
+                  </button>
+                  <button
+                    type="button"
+                    id="invoice-edit-btn"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onEdit(invoice);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Edit3 className="h-4 w-4 text-slate-500" />
+                    Edit Invoice
+                  </button>
+                  <button
+                    type="button"
+                    id="invoice-duplicate-btn"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onDuplicate(invoice);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Copy className="h-4 w-4 text-slate-500" />
+                    Duplicate Invoice
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    id="invoice-delete-btn"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onDelete(invoice.id);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-4 w-4 text-rose-600" />
+                    Delete Invoice
+                  </button>
+                </div>
+              </>
             )}
-            Image
-          </button>
-
-          <button
-            type="button"
-            id="invoice-edit-btn"
-            onClick={() => onEdit(invoice)}
-            className="btn-secondary px-3 py-2.5"
-            title="Edit Invoice"
-          >
-            <Edit3 className="h-4 w-4" />
-            <span className="hidden sm:inline">Edit</span>
-          </button>
-
-          <button
-            type="button"
-            id="invoice-duplicate-btn"
-            onClick={() => onDuplicate(invoice)}
-            className="btn-secondary px-3 py-2.5"
-            title="Duplicate Invoice"
-          >
-            <Copy className="h-4 w-4" />
-            <span className="hidden sm:inline">Duplicate</span>
-          </button>
-
-          <button
-            type="button"
-            id="invoice-delete-btn"
-            onClick={() => onDelete(invoice.id)}
-            className="btn-danger px-3 py-2.5"
-            aria-label="Delete invoice"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          </div>
         </div>
       </div>
 

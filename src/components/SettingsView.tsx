@@ -18,6 +18,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Palette,
   Plus,
   QrCode,
   RefreshCw,
@@ -57,6 +58,8 @@ import { ProBadge } from './StatusBadge';
 import { DocumentDesignCard } from './DocumentDesignCard';
 import { TaxModeExplainer } from './TaxModeExplainer';
 
+export type SettingsSectionTab = 'business' | 'templates' | 'payments' | 'sync';
+
 interface SettingsViewProps {
   isPro: boolean;
   usedDocs: number;
@@ -68,6 +71,8 @@ interface SettingsViewProps {
   isDriveConnected: boolean;
   isOnline: boolean;
   backupSizeKb: number;
+  activeSection?: SettingsSectionTab;
+  onChangeSection?: (section: SettingsSectionTab) => void;
   onUpdateBusiness: (patch: Partial<BusinessProfile>) => void;
   onUpdateServiceCatalog: (catalog: ServicePreset[]) => void;
   onUpdateGoogleDrive: (patch: Partial<GoogleDriveSettings>) => void;
@@ -97,6 +102,8 @@ export function SettingsView({
   isDriveConnected,
   isOnline,
   backupSizeKb,
+  activeSection,
+  onChangeSection,
   onUpdateBusiness,
   onUpdateServiceCatalog,
   onUpdateGoogleDrive,
@@ -114,6 +121,13 @@ export function SettingsView({
   onOpenDisclaimer,
   onNotify,
 }: SettingsViewProps) {
+  const [internalSection, setInternalSection] =
+    useState<SettingsSectionTab>('business');
+  const currentSection = activeSection ?? internalSection;
+  const setCurrentSection = (tab: SettingsSectionTab) => {
+    setInternalSection(tab);
+    onChangeSection?.(tab);
+  };
   const logoInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isResizingLogo, setIsResizingLogo] = useState(false);
@@ -321,61 +335,46 @@ export function SettingsView({
         </div>
       </div>
 
-      {/* Plan & License Banner */}
-      <section
-        className={`rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-4 ${
-          isPro
-            ? 'bg-gradient-to-r from-emerald-50 to-blue-50 border-emerald-200'
-            : 'bg-white border-slate-200 shadow-soft'
-        }`}
+      {/* 4 Focused Settings Section Tabs */}
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl bg-slate-200/75 p-1.5"
       >
-        <div className="flex items-start gap-3.5">
-          <div
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-              isPro ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-700'
-            }`}
-          >
-            <Crown className="h-6 w-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-extrabold text-slate-900">
-                {isPro ? 'TabTally Pro Active' : 'TabTally Free Plan'}
-              </h2>
-              {isPro ? (
-                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                  Unlocked
-                </span>
-              ) : (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 font-mono">
-                  {usedDocs}/{FREE_DOCUMENT_LIMIT} docs
-                </span>
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              {isPro
-                ? 'Unlimited quotes, estimates & invoices, custom company logo, Google Drive Auto-Sync, and watermark-free PDFs.'
-                : 'Free includes up to 3 documents (excluding samples). Upgrade for unlimited docs, custom logo, Google Drive Sync & clean PDFs.'}
-            </p>
-          </div>
-        </div>
+        {(
+          [
+            { id: 'business', label: 'Business & Tax', icon: Building2 },
+            { id: 'templates', label: 'Design & Lists', icon: Palette },
+            { id: 'payments', label: 'Payments', icon: CreditCard },
+            { id: 'sync', label: 'Sync & Data', icon: Cloud },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = currentSection === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              id={`settings-tab-${tab.id}`}
+              onClick={() => setCurrentSection(tab.id)}
+              className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                active
+                  ? 'bg-white text-blue-700 shadow-sm ring-1 ring-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+            >
+              <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+              <span className="truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        {!isPro && (
-          <button
-            type="button"
-            id="settings-upgrade-pro-btn"
-            onClick={() => onOpenUpgrade()}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-500 transition-colors"
-          >
-            <Crown className="h-4 w-4" />
-            Upgrade or Enter Pro Key
-          </button>
-        )}
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* Left Column: Business Profile & Logo */}
-        <div className="space-y-6">
+      {currentSection === 'business' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className="space-y-6">
           <section className="card-surface p-5 sm:p-6 space-y-5">
             <div className="flex items-center gap-2.5">
               <Building2 className="h-5 w-5 text-blue-600" />
@@ -644,179 +643,122 @@ export function SettingsView({
             </div>
           </section>
 
-          {/* Invoice Payment Methods */}
-          <section
-            id="payment-methods-section"
-            className="card-surface p-5 sm:p-6 space-y-5"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <CreditCard className="h-5 w-5 text-blue-600 shrink-0" />
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Invoice Payment Methods
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Add your own payment link, QR code &amp; e-Transfer details to unpaid invoices
-                  </p>
-                </div>
-              </div>
+          </div>
+          <div className="space-y-6">
+          {/* Default Notes Templates */}
+          <section className="card-surface p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-blue-600" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Default Document Notes
+              </h2>
             </div>
 
-            <div className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label htmlFor="biz-payment-link" className="label-text mb-0">
-                    Online Payment Link (Stripe, Square, PayPal.me, Wise)
-                  </label>
-                  {normalizedPaymentUrl && (
-                    <a
-                      href={normalizedPaymentUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
-                    >
-                      Test Link
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-                <input
-                  id="biz-payment-link"
-                  type="url"
-                  value={business.paymentLinkUrl || ''}
-                  onChange={(e) =>
-                    onUpdateBusiness({ paymentLinkUrl: e.target.value })
-                  }
-                  placeholder="https://buy.stripe.com/... or https://paypal.me/YourBusiness"
-                  className={`input-field font-mono text-xs ${
-                    !paymentUrlValid ? 'border-rose-400 focus:border-rose-500' : ''
-                  }`}
-                />
-                {!paymentUrlValid ? (
-                  <p className="mt-1 text-[11px] font-medium text-rose-600">
-                    Please enter a valid https:// web link (e.g. https://paypal.me/YourBusiness or https://square.link/...).
-                  </p>
-                ) : (
-                  <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                    Included as a clickable link in emails &amp; PDF invoices. You can also set a custom one-off link on any individual invoice.
-                  </p>
-                )}
-              </div>
+            <div>
+              <label htmlFor="default-quote-notes" className="label-text">
+                Default Quote Notes
+              </label>
+              <textarea
+                id="default-quote-notes"
+                rows={2}
+                value={business.defaultQuoteNotes}
+                onChange={(e) =>
+                  onUpdateBusiness({ defaultQuoteNotes: e.target.value })
+                }
+                className="input-field resize-y text-xs"
+              />
+            </div>
 
-              <div>
-                <label htmlFor="biz-payment-label" className="label-text">
-                  Payment Button Label
-                </label>
-                <input
-                  id="biz-payment-label"
-                  type="text"
-                  value={business.paymentLinkLabel ?? 'Pay Online'}
-                  onChange={(e) =>
-                    onUpdateBusiness({ paymentLinkLabel: e.target.value })
-                  }
-                  placeholder="Pay Online"
-                  className="input-field"
-                />
-              </div>
-
-              <div className="space-y-2.5">
-                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 cursor-pointer">
-                  <div className="flex items-start gap-2.5">
-                    <QrCode className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
-                        Include Scannable QR Code on Invoice PDFs
-                      </span>
-                      <span className="text-[11px] text-slate-500 block">
-                        Lets desktop customers scan with their phone camera to open your payment link
-                      </span>
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={business.showPaymentQrOnPdf !== false}
-                    onChange={(e) =>
-                      onUpdateBusiness({ showPaymentQrOnPdf: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 cursor-pointer">
-                  <div>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
-                      Auto-fill Exact Amount for PayPal.me Links
-                    </span>
-                    <span className="text-[11px] text-slate-500 block">
-                      Automatically formats <code className="font-mono">paypal.me/YourName</code> as{' '}
-                      <code className="font-mono">paypal.me/YourName/245.00CAD</code>. Always test before sending.
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={business.autoAppendPaypalAmount !== false}
-                    onChange={(e) =>
-                      onUpdateBusiness({ autoAppendPaypalAmount: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
-                  />
-                </label>
-              </div>
-
-              <div className="border-t border-slate-200 pt-4 space-y-4">
-                <div>
-                  <label htmlFor="biz-etransfer-email" className="label-text">
-                    Interac e-Transfer / Direct Payment Email (Optional)
-                  </label>
-                  <input
-                    id="biz-etransfer-email"
-                    type="email"
-                    value={business.eTransferEmail || ''}
-                    onChange={(e) =>
-                      onUpdateBusiness({ eTransferEmail: e.target.value })
-                    }
-                    placeholder="payments@yourbusiness.com"
-                    className="input-field"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="biz-payment-instructions" className="label-text">
-                    Additional Payment / Bank Transfer Instructions (Optional)
-                  </label>
-                  <textarea
-                    id="biz-payment-instructions"
-                    rows={2}
-                    value={business.paymentInstructions || ''}
-                    onChange={(e) =>
-                      onUpdateBusiness({ paymentInstructions: e.target.value })
-                    }
-                    placeholder="e.g. Auto-deposit enabled. Please include your invoice # in the memo."
-                    className="input-field resize-y text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Payment & Billing Disclaimer Notice */}
-              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-[11.5px] text-amber-950 space-y-1.5">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    <strong>Payment &amp; Billing Disclaimer:</strong> TabTally does not process or verify payments. All payment links and transfer details are handled by your third-party provider. Always double-check line items, taxes, currency, totals, and payment links before sending an invoice.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenDisclaimer}
-                  className="ml-6 text-xs font-bold text-amber-900 underline hover:text-amber-700"
-                >
-                  Read Full Billing &amp; Liability Disclaimer
-                </button>
-              </div>
+            <div>
+              <label htmlFor="default-invoice-notes" className="label-text">
+                Default Invoice Payment Terms
+              </label>
+              <textarea
+                id="default-invoice-notes"
+                rows={2}
+                value={business.defaultInvoiceNotes}
+                onChange={(e) =>
+                  onUpdateBusiness({ defaultInvoiceNotes: e.target.value })
+                }
+                className="input-field resize-y text-xs"
+              />
             </div>
           </section>
 
+          {/* Built-in User Guide */}
+          <section className="card-surface p-5 sm:p-6 space-y-3 bg-gradient-to-br from-blue-50/60 via-white to-white border-blue-200/80">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                <BookOpen className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  User Guide &amp; How-To
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Step-by-step instructions for every feature (works offline)
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Learn how to set up your Price List, attach job-site photos, collect on-site customer signatures, add payment links &amp; QR codes, customize your PDF design, export CSV for tax time, and sync between your phone and computer.
+            </p>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {[
+                'Quick Start',
+                'Quotes & Estimates',
+                'Job Photos',
+                'Signatures',
+                'Payment QR',
+                'Design Studio',
+                '2-Way Sync',
+                'Tax CSV',
+              ].map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-blue-50 border border-blue-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              id="settings-open-user-guide-card-btn"
+              onClick={onOpenUserGuide}
+              className="btn-primary py-2.5 px-4 text-xs sm:text-sm w-full sm:w-auto"
+            >
+              <BookOpen className="h-4 w-4" />
+              Open User Guide (11 Topics)
+            </button>
+          </section>
+
+          </div>
+        </div>
+      )}
+
+      {currentSection === 'templates' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className="space-y-6">
+          <DocumentDesignCard
+            business={business}
+            onUpdateStyle={(patch) =>
+              onUpdateBusiness({
+                docStyle: {
+                  ...DEFAULT_DOCUMENT_STYLE,
+                  ...(business.docStyle || {}),
+                  ...patch,
+                },
+              })
+            }
+            onResetStyle={() => {
+              onUpdateBusiness({ docStyle: { ...DEFAULT_DOCUMENT_STYLE } });
+              onNotify('info', 'Document style reset to TabTally defaults');
+            }}
+          />
+
+          </div>
+          <div className="space-y-6">
           {/* Saved Services & Price List */}
           <section
             id="service-catalog-section"
@@ -1076,27 +1018,271 @@ export function SettingsView({
               </div>
             </div>
           </section>
+
+          </div>
+        </div>
+      )}
+
+      {currentSection === 'payments' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className="space-y-6">
+          {/* Invoice Payment Methods */}
+          <section
+            id="payment-methods-section"
+            className="card-surface p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <CreditCard className="h-5 w-5 text-blue-600 shrink-0" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Invoice Payment Methods
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Add your own payment link, QR code &amp; e-Transfer details to unpaid invoices
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="biz-payment-link" className="label-text mb-0">
+                    Online Payment Link (Stripe, Square, PayPal.me, Wise)
+                  </label>
+                  {normalizedPaymentUrl && (
+                    <a
+                      href={normalizedPaymentUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                    >
+                      Test Link
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+                <input
+                  id="biz-payment-link"
+                  type="url"
+                  value={business.paymentLinkUrl || ''}
+                  onChange={(e) =>
+                    onUpdateBusiness({ paymentLinkUrl: e.target.value })
+                  }
+                  placeholder="https://buy.stripe.com/... or https://paypal.me/YourBusiness"
+                  className={`input-field font-mono text-xs ${
+                    !paymentUrlValid ? 'border-rose-400 focus:border-rose-500' : ''
+                  }`}
+                />
+                {!paymentUrlValid ? (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    Please enter a valid https:// web link (e.g. https://paypal.me/YourBusiness or https://square.link/...).
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                    Included as a clickable link in emails &amp; PDF invoices. You can also set a custom one-off link on any individual invoice.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="biz-payment-label" className="label-text">
+                  Payment Button Label
+                </label>
+                <input
+                  id="biz-payment-label"
+                  type="text"
+                  value={business.paymentLinkLabel ?? 'Pay Online'}
+                  onChange={(e) =>
+                    onUpdateBusiness({ paymentLinkLabel: e.target.value })
+                  }
+                  placeholder="Pay Online"
+                  className="input-field"
+                />
+              </div>
+
+              <div className="space-y-2.5">
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 cursor-pointer">
+                  <div className="flex items-start gap-2.5">
+                    <QrCode className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
+                        Include Scannable QR Code on Invoice PDFs
+                      </span>
+                      <span className="text-[11px] text-slate-500 block">
+                        Lets desktop customers scan with their phone camera to open your payment link
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={business.showPaymentQrOnPdf !== false}
+                    onChange={(e) =>
+                      onUpdateBusiness({ showPaymentQrOnPdf: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 cursor-pointer">
+                  <div>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
+                      Auto-fill Exact Amount for PayPal.me Links
+                    </span>
+                    <span className="text-[11px] text-slate-500 block">
+                      Automatically formats <code className="font-mono">paypal.me/YourName</code> as{' '}
+                      <code className="font-mono">paypal.me/YourName/245.00CAD</code>. Always test before sending.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={business.autoAppendPaypalAmount !== false}
+                    onChange={(e) =>
+                      onUpdateBusiness({ autoAppendPaypalAmount: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                  />
+                </label>
+              </div>
+
+              <div className="border-t border-slate-200 pt-4 space-y-4">
+                <div>
+                  <label htmlFor="biz-etransfer-email" className="label-text">
+                    Interac e-Transfer / Direct Payment Email (Optional)
+                  </label>
+                  <input
+                    id="biz-etransfer-email"
+                    type="email"
+                    value={business.eTransferEmail || ''}
+                    onChange={(e) =>
+                      onUpdateBusiness({ eTransferEmail: e.target.value })
+                    }
+                    placeholder="payments@yourbusiness.com"
+                    className="input-field"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="biz-payment-instructions" className="label-text">
+                    Additional Payment / Bank Transfer Instructions (Optional)
+                  </label>
+                  <textarea
+                    id="biz-payment-instructions"
+                    rows={2}
+                    value={business.paymentInstructions || ''}
+                    onChange={(e) =>
+                      onUpdateBusiness({ paymentInstructions: e.target.value })
+                    }
+                    placeholder="e.g. Auto-deposit enabled. Please include your invoice # in the memo."
+                    className="input-field resize-y text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Payment & Billing Disclaimer Notice */}
+              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-[11.5px] text-amber-950 space-y-1.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    <strong>Payment &amp; Billing Disclaimer:</strong> TabTally does not process or verify payments. All payment links and transfer details are handled by your third-party provider. Always double-check line items, taxes, currency, totals, and payment links before sending an invoice.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenDisclaimer}
+                  className="ml-6 text-xs font-bold text-amber-900 underline hover:text-amber-700"
+                >
+                  Read Full Billing &amp; Liability Disclaimer
+                </button>
+              </div>
+            </div>
+          </section>
+
+          </div>
+          <div className="space-y-6">
+          {/* Legal & Billing Disclaimer */}
+          <section className="card-surface p-5 sm:p-6 space-y-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-blue-600" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Billing, Payment &amp; Liability Disclaimer
+              </h2>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              TabTally Quote &amp; Invoice is an estimating and invoicing aid only. It does not process payments or verify third-party checkout links. Always review all line items, tax rates, currencies, totals, and payment links before sending documents to clients.
+            </p>
+            <button
+              type="button"
+              id="settings-open-disclaimer-btn"
+              onClick={onOpenDisclaimer}
+              className="btn-secondary py-2 px-3.5 text-xs"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+              View Full Disclaimer &amp; Terms
+            </button>
+          </section>
+
+          </div>
+        </div>
+      )}
+
+      {currentSection === 'sync' && (
+        <div className="space-y-6">
+      {/* Plan & License Banner */}
+      <section
+        className={`rounded-2xl border p-5 flex flex-wrap items-center justify-between gap-4 ${
+          isPro
+            ? 'bg-gradient-to-r from-emerald-50 to-blue-50 border-emerald-200'
+            : 'bg-white border-slate-200 shadow-soft'
+        }`}
+      >
+        <div className="flex items-start gap-3.5">
+          <div
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+              isPro ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-700'
+            }`}
+          >
+            <Crown className="h-6 w-6" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-slate-900">
+                {isPro ? 'TabTally Pro Active' : 'TabTally Free Plan'}
+              </h2>
+              {isPro ? (
+                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                  Unlocked
+                </span>
+              ) : (
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 font-mono">
+                  {usedDocs}/{FREE_DOCUMENT_LIMIT} docs
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+              {isPro
+                ? 'Unlimited quotes, estimates & invoices, custom company logo, Google Drive Auto-Sync, and watermark-free PDFs.'
+                : 'Free includes up to 3 documents (excluding samples). Upgrade for unlimited docs, custom logo, Google Drive Sync & clean PDFs.'}
+            </p>
+          </div>
         </div>
 
-        {/* Right Column: Quote & Invoice Design Studio + Google Drive Backup */}
-        <div className="space-y-6">
-          <DocumentDesignCard
-            business={business}
-            onUpdateStyle={(patch) =>
-              onUpdateBusiness({
-                docStyle: {
-                  ...DEFAULT_DOCUMENT_STYLE,
-                  ...(business.docStyle || {}),
-                  ...patch,
-                },
-              })
-            }
-            onResetStyle={() => {
-              onUpdateBusiness({ docStyle: { ...DEFAULT_DOCUMENT_STYLE } });
-              onNotify('info', 'Document style reset to TabTally defaults');
-            }}
-          />
+        {!isPro && (
+          <button
+            type="button"
+            id="settings-upgrade-pro-btn"
+            onClick={() => onOpenUpgrade()}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-sm hover:bg-amber-500 transition-colors"
+          >
+            <Crown className="h-4 w-4" />
+            Upgrade or Enter Pro Key
+          </button>
+        )}
+      </section>
 
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <div className="space-y-6">
           {/* Google Drive Backup Card */}
           <section
             id="google-drive-backup-section"
@@ -1307,6 +1493,8 @@ export function SettingsView({
             </div>
           </section>
 
+            </div>
+            <div className="space-y-6">
           {/* Offline File Backup & Sample Data */}
           <section className="card-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
@@ -1370,117 +1558,10 @@ export function SettingsView({
             </div>
           </section>
 
-          {/* Default Notes Templates */}
-          <section className="card-surface p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <RefreshCw className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Default Document Notes
-              </h2>
             </div>
-
-            <div>
-              <label htmlFor="default-quote-notes" className="label-text">
-                Default Quote Notes
-              </label>
-              <textarea
-                id="default-quote-notes"
-                rows={2}
-                value={business.defaultQuoteNotes}
-                onChange={(e) =>
-                  onUpdateBusiness({ defaultQuoteNotes: e.target.value })
-                }
-                className="input-field resize-y text-xs"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="default-invoice-notes" className="label-text">
-                Default Invoice Payment Terms
-              </label>
-              <textarea
-                id="default-invoice-notes"
-                rows={2}
-                value={business.defaultInvoiceNotes}
-                onChange={(e) =>
-                  onUpdateBusiness({ defaultInvoiceNotes: e.target.value })
-                }
-                className="input-field resize-y text-xs"
-              />
-            </div>
-          </section>
-
-          {/* Built-in User Guide */}
-          <section className="card-surface p-5 sm:p-6 space-y-3 bg-gradient-to-br from-blue-50/60 via-white to-white border-blue-200/80">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
-                <BookOpen className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  User Guide &amp; How-To
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Step-by-step instructions for every feature (works offline)
-                </p>
-              </div>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Learn how to set up your Price List, attach job-site photos, collect on-site customer signatures, add payment links &amp; QR codes, customize your PDF design, export CSV for tax time, and sync between your phone and computer.
-            </p>
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {[
-                'Quick Start',
-                'Quotes & Estimates',
-                'Job Photos',
-                'Signatures',
-                'Payment QR',
-                'Design Studio',
-                '2-Way Sync',
-                'Tax CSV',
-              ].map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-full bg-blue-50 border border-blue-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-            <button
-              type="button"
-              id="settings-open-user-guide-card-btn"
-              onClick={onOpenUserGuide}
-              className="btn-primary py-2.5 px-4 text-xs sm:text-sm w-full sm:w-auto"
-            >
-              <BookOpen className="h-4 w-4" />
-              Open User Guide (11 Topics)
-            </button>
-          </section>
-
-          {/* Legal & Billing Disclaimer */}
-          <section className="card-surface p-5 sm:p-6 space-y-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-blue-600" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Billing, Payment &amp; Liability Disclaimer
-              </h2>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              TabTally Quote &amp; Invoice is an estimating and invoicing aid only. It does not process payments or verify third-party checkout links. Always review all line items, tax rates, currencies, totals, and payment links before sending documents to clients.
-            </p>
-            <button
-              type="button"
-              id="settings-open-disclaimer-btn"
-              onClick={onOpenDisclaimer}
-              className="btn-secondary py-2 px-3.5 text-xs"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
-              View Full Disclaimer &amp; Terms
-            </button>
-          </section>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
