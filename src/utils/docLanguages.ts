@@ -1014,3 +1014,20 @@ export function getLanguageOption(lang?: DocumentLanguage | string): DocumentLan
   const code = normalizeDocLanguage(lang);
   return DOCUMENT_LANGUAGES.find((l) => l.code === code) || DOCUMENT_LANGUAGES[0];
 }
+
+const AUTHORIZED_SIGNATURE_LABELS: Record<DocumentLanguage, string> = {
+  en: 'Authorized Signature',
+  fr: 'Signature autorisée',
+  es: 'Firma autorizada',
+  cy: 'Llofnod Awdurdodedig',
+  de: 'Unterschrift',
+  it: 'Firma autorizzata',
+  pt: 'Assinatura autorizada',
+  nl: 'Handtekening',
+  pl: 'Podpis upoważniony',
+  sv: 'Behörig underskrift',
+};
+
+export function getAuthorizedSignatureLabel(lang?: DocumentLanguage | string): string {
+  return AUTHORIZED_SIGNATURE_LABELS[normalizeDocLanguage(lang)];
+}

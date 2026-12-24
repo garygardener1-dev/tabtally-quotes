@@ -19,6 +19,7 @@ import {
   Lock,
   LogOut,
   Palette,
+  PenTool,
   Plus,
   QrCode,
   RefreshCw,
@@ -58,6 +59,7 @@ import { ProBadge } from './StatusBadge';
 import { DocumentDesignCard } from './DocumentDesignCard';
 import { TaxModeExplainer } from './TaxModeExplainer';
 import { NumericInput } from './NumericInput';
+import { OwnerSignatureModal } from './OwnerSignatureModal';
 
 export type SettingsSectionTab = 'business' | 'templates' | 'payments' | 'sync';
 
@@ -136,6 +138,7 @@ export function SettingsView({
   const logoInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isResizingLogo, setIsResizingLogo] = useState(false);
+  const [ownerSigModalOpen, setOwnerSigModalOpen] = useState(false);
   const [driveActionLoading, setDriveActionLoading] = useState<
     null | 'connect' | 'backup' | 'restore'
   >(null);
@@ -756,6 +759,118 @@ export function SettingsView({
               onNotify('info', 'Document style reset to TabTally defaults');
             }}
           />
+
+          {/* Saved Business Owner Signature */}
+          <section
+            id="owner-signature-section"
+            className="card-surface p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <PenTool className="h-5 w-5 text-blue-600 shrink-0" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    My Business Signature
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Sign once to automatically stamp your signature onto PDF &amp; PNG quotes and invoices
+                  </p>
+                </div>
+              </div>
+              {business.ownerSignature && (
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 shrink-0">
+                  Saved
+                </span>
+              )}
+            </div>
+
+            {business.ownerSignature ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                    <img
+                      src={business.ownerSignature.dataUrl}
+                      alt="Saved business owner signature"
+                      className="h-12 w-auto max-w-[200px] object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {business.ownerSignature.signerName}
+                    </p>
+                    {business.ownerSignature.title && (
+                      <p className="text-xs text-slate-500 truncate">
+                        {business.ownerSignature.title}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Updated {formatTimestamp(business.ownerSignature.updatedAt)}
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer">
+                  <div>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
+                      Include on Quotes, Estimates &amp; Invoices
+                    </span>
+                    <span className="text-[11px] text-slate-500 block">
+                      Appears in the Authorized Signature section on exported PDFs &amp; PNGs
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={business.includeOwnerSignatureOnPdf !== false}
+                    onChange={(e) =>
+                      onUpdateBusiness({
+                        includeOwnerSignatureOnPdf: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                  />
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    id="redraw-owner-signature-btn"
+                    onClick={() => setOwnerSigModalOpen(true)}
+                    className="btn-secondary py-2 px-3.5 text-xs"
+                  >
+                    <PenTool className="h-3.5 w-3.5 text-blue-600" />
+                    Redraw Signature
+                  </button>
+                  <button
+                    type="button"
+                    id="remove-owner-signature-btn"
+                    onClick={() => {
+                      onUpdateBusiness({ ownerSignature: null });
+                      onNotify('info', 'Business signature removed');
+                    }}
+                    className="btn-secondary py-2 px-3.5 text-xs text-rose-600 hover:bg-rose-50 hover:border-rose-200"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-600 max-w-sm leading-relaxed">
+                  Add a personal touch to your documents. Your signature is stored privately on your device (and synced via Google Drive if connected).
+                </p>
+                <button
+                  type="button"
+                  id="draw-owner-signature-btn"
+                  onClick={() => setOwnerSigModalOpen(true)}
+                  className="btn-primary py-2.5 px-4 text-xs"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  Draw &amp; Save My Signature
+                </button>
+              </div>
+            )}
+          </section>
 
           </div>
           <div className="space-y-6">
@@ -1593,6 +1708,24 @@ export function SettingsView({
           </div>
         </div>
       )}
+
+      <OwnerSignatureModal
+        isOpen={ownerSigModalOpen}
+        defaultSignerName={business.ownerSignature?.signerName || business.name || ''}
+        defaultTitle={business.ownerSignature?.title || 'Owner'}
+        onClose={() => setOwnerSigModalOpen(false)}
+        onSave={(sig) => {
+          onUpdateBusiness({
+            ownerSignature: sig,
+            includeOwnerSignatureOnPdf: true,
+          });
+          onNotify(
+            'success',
+            'Business Signature Saved',
+            'Your signature will now appear on exported PDF & PNG quotes and invoices.'
+          );
+        }}
+      />
     </div>
   );
 }

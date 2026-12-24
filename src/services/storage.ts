@@ -151,6 +151,13 @@ export function loadAppData(): AppData {
         ...DEFAULT_BUSINESS_PROFILE,
         ...(parsed.business || {}),
         taxInclusive: Boolean(parsed.business?.taxInclusive),
+        ownerSignature:
+          parsed.business?.ownerSignature &&
+          typeof parsed.business.ownerSignature.dataUrl === 'string'
+            ? parsed.business.ownerSignature
+            : null,
+        includeOwnerSignatureOnPdf:
+          parsed.business?.includeOwnerSignatureOnPdf !== false,
         savedTerms: migrateSavedTerms(parsed.business?.savedTerms),
         currency: normalizeCurrencyCode(parsed.business?.currency),
         docStyle: {

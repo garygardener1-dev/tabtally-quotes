@@ -9,10 +9,19 @@ function escapeCsvCell(value: string | number | boolean): string {
   return str;
 }
 
+export interface ExportInvoicesCsvOptions {
+  periodLabel?: string;
+  filenameSlug?: string;
+  includeDisclaimerRow?: boolean;
+}
+
 /**
- * Generates an accountant-friendly CSV export of all invoices including discounts, taxes, deposits, and balances.
+ * Generates an accountant-friendly CSV export of invoices including discounts, taxes, deposits, and balances.
  */
-export async function exportInvoicesCsv(invoices: Invoice[]): Promise<string> {
+export async function exportInvoicesCsv(
+  invoices: Invoice[],
+  options?: ExportInvoicesCsvOptions
+): Promise<string> {
   const headers = [
     'Invoice #',
     'Status',
@@ -70,14 +79,29 @@ export async function exportInvoicesCsv(invoices: Invoice[]): Promise<string> {
     ].map(escapeCsvCell);
   });
 
+  const csvLines: string[] = [];
+  if (options?.includeDisclaimerRow) {
+    const periodNote = options.periodLabel ? ` (${options.periodLabel})` : '';
+    csvLines.push(
+      [
+        `TabTally Summary Export${periodNote} — ESTIMATE ONLY. For informational recordkeeping only; not tax or accounting advice. Verify all figures with bank records and a qualified accountant before filing taxes.`,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+  csvLines.push(headers.map(escapeCsvCell).join(','));
+  for (const r of rows) {
+    csvLines.push(r.join(','));
+  }
+
   const csvContent =
     '\uFEFF' + // UTF-8 BOM so Excel opens currency/symbols cleanly
-    [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join(
-      '\r\n'
-    );
+    csvLines.join('\r\n');
 
   const datePart = new Date().toISOString().slice(0, 10);
-  const filename = `tabtally-invoices-${datePart}.csv`;
+  const slug = options?.filenameSlug ? `-${options.filenameSlug}` : '';
+  const filename = `tabtally-invoices${slug}-${datePart}.csv`;
 
   const { isNativeAndroid, shareNativeFile } = await import('./nativeShare');
   if (isNativeAndroid()) {

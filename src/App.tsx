@@ -2043,6 +2043,8 @@ export default function App() {
                 asReceipt: false,
               })
             }
+            onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
+            onNotify={notify}
             onGoToQuotes={() => handleSelectTab('quotes')}
           />
         ) : activeTab === 'clients' ? (

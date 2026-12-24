@@ -15,6 +15,7 @@ import {
   type ResolvedInvoicePayment,
 } from '../utils/paymentLinks';
 import {
+  getAuthorizedSignatureLabel,
   getDocTranslations,
   normalizeDocLanguage,
   type DocTranslations,
@@ -684,6 +685,41 @@ function buildMainLetterheadHtml({
         }
 
         ${blankSignatureHtml}
+
+        <!-- Business Owner Authorized Signature -->
+        ${
+          business.ownerSignature?.dataUrl &&
+          business.includeOwnerSignatureOnPdf !== false
+            ? `
+          <div style="margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+            <table cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="vertical-align: bottom; padding-right: 16px;">
+                  <div style="font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em;">
+                    ${escapeHtml(getAuthorizedSignatureLabel(effectiveLang))}
+                  </div>
+                  <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 4px;">
+                    ${escapeHtml(business.ownerSignature.signerName)}
+                  </div>
+                  ${
+                    business.ownerSignature.title
+                      ? `<div style="font-size: 11.5px; color: #475569; margin-top: 1px;">${escapeHtml(
+                          business.ownerSignature.title
+                        )}</div>`
+                      : ''
+                  }
+                </td>
+                <td style="width: 210px; vertical-align: bottom; text-align: right;">
+                  <div style="display: inline-block; background: #ffffff; border-bottom: 1.5px solid #cbd5e1; padding: 4px 8px 6px 8px;">
+                    <img src="${business.ownerSignature.dataUrl}" alt="Authorized Signature" style="max-width: 180px; max-height: 54px; width: auto; height: auto; display: block;" />
+                  </div>
+                </td>
+              </tr>
+            </table>
+          </div>
+        `
+            : ''
+        }
 
         <!-- How to Pay (Unpaid Invoices Only) -->
         ${

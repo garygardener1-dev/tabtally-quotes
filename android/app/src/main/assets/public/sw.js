@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tabtally-quotes-v22';
+const CACHE_NAME = 'tabtally-quotes-v23';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -8,12 +8,12 @@ const APP_SHELL_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
-  '/assets/browser-CRZfTfND.js',
-  '/assets/html2canvas-CuHB5vL3.js',
-  '/assets/index-CTgMBr--.js',
-  '/assets/index-qzpfvM7o.css',
-  '/assets/index.es-CBUez5lA.js',
-  '/assets/jspdf.es.min-uvkOZjTp.js',
+  '/assets/browser-Q8y8gyDm.js',
+  '/assets/html2canvas-DMu5DxOi.js',
+  '/assets/index-BuNdSbkn.js',
+  '/assets/index-KsEAUYcg.css',
+  '/assets/index.es-AAYgYupx.js',
+  '/assets/jspdf.es.min-BvKUXbyi.js',
   '/assets/purify.es-BKhw-OoW.js',
 ];
 

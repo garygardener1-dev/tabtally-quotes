@@ -85,10 +85,13 @@ export function DisclaimerModal({ isOpen, onClose }: DisclaimerModalProps) {
 
           <section className="space-y-1">
             <h3 className="text-sm font-bold text-slate-900">
-              4. Data Storage, Taxes &amp; Recordkeeping
+              4. Data Storage, Summary Reports, Taxes &amp; Recordkeeping
             </h3>
             <p>
-              Data is stored locally on your device unless you connect Google Drive Backup or export local backup files. You are responsible for maintaining regular backups and complying with all applicable local tax, invoicing, and accounting laws. TabTally does not provide legal, tax, or accounting advice.
+              Data is stored locally on your device unless you connect Google Drive Backup or export local backup files. Any in-app income summaries, tax totals, or CSV exports are <strong>informational estimates only</strong> based solely on invoices recorded in this app; they do not include business expenses, refunds, adjustments, or external transactions and are not official accounting or tax-filing reports.
+            </p>
+            <p>
+              You are solely responsible for maintaining regular backups, verifying all figures against your bank statements, and complying with all applicable local tax, invoicing, and accounting laws. TabTally Studio does not provide legal, tax, or accounting advice—always consult a qualified accountant or tax professional before filing taxes.
             </p>
           </section>
 

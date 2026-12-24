@@ -59,6 +59,13 @@ export interface CustomerSignature {
   signedAt: string;
 }
 
+export interface OwnerSignature {
+  dataUrl: string;
+  signerName: string;
+  title?: string;
+  updatedAt: string;
+}
+
 export interface PhotoAttachment {
   id: string;
   base64: string;
@@ -91,6 +98,8 @@ export interface BusinessProfile {
     height: number;
     sizeKb: number;
   } | null;
+  ownerSignature?: OwnerSignature | null;
+  includeOwnerSignatureOnPdf?: boolean;
   defaultQuoteNotes: string;
   defaultInvoiceNotes: string;
   savedTerms?: SavedTermSnippet[];

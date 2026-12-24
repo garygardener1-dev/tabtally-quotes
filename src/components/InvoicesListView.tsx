@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -22,6 +23,7 @@ import {
   todayISO,
 } from '../utils/calculations';
 import { InvoiceStatusBadge, SampleBadge } from './StatusBadge';
+import { RevenueSummaryModal } from './RevenueSummaryModal';
 
 interface InvoicesListViewProps {
   invoices: Invoice[];
@@ -33,6 +35,8 @@ interface InvoicesListViewProps {
   onTogglePaid: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
   onOpenEmail: (invoice: Invoice) => void;
+  onOpenDisclaimer: () => void;
+  onNotify?: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
   onGoToQuotes: () => void;
 }
 
@@ -46,12 +50,15 @@ export function InvoicesListView({
   onTogglePaid,
   onDownloadPdf,
   onOpenEmail,
+  onOpenDisclaimer,
+  onNotify,
   onGoToQuotes,
 }: InvoicesListViewProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>('All');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
   const dueRecurringInvoices = useMemo(() => {
     const today = todayISO();
@@ -159,6 +166,17 @@ export function InvoicesListView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            id="open-revenue-summary-btn"
+            onClick={() => setSummaryOpen(true)}
+            className="btn-secondary px-3.5 py-2.5 text-xs sm:text-sm"
+            title="View estimated income & tax summary by month, quarter, or year"
+          >
+            <BarChart3 className="h-4 w-4 text-blue-600" />
+            Summary
+          </button>
+
+          <button
+            type="button"
             id="export-invoices-csv-btn"
             onClick={handleExportCsvClick}
             disabled={isExportingCsv || invoices.length === 0}
@@ -170,7 +188,7 @@ export function InvoicesListView({
             ) : (
               <FileDown className="h-4 w-4 text-blue-600" />
             )}
-            Export CSV
+            CSV
           </button>
 
           <button
@@ -467,6 +485,21 @@ export function InvoicesListView({
           })}
         </div>
       )}
+
+      <RevenueSummaryModal
+        isOpen={summaryOpen}
+        invoices={invoices}
+        defaultCurrency={currency}
+        onClose={() => setSummaryOpen(false)}
+        onOpenDisclaimer={onOpenDisclaimer}
+        onExported={(filename, count) =>
+          onNotify?.(
+            'success',
+            `Exported ${filename}`,
+            `Saved ${count} invoice(s) with estimate disclaimer for your records or accountant.`
+          )
+        }
+      />
     </div>
   );
 }
