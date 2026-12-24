@@ -1,12 +1,14 @@
 import type { BusinessProfile, Invoice, Quote } from '../types';
 import {
   calculateTotals,
+  daysOverdue,
   formatDisplayDate,
   formatMoney,
   formatTimestamp,
   getEffectiveInvoiceStatus,
   roundCurrency,
 } from '../utils/calculations';
+import { getDocTranslations, normalizeDocLanguage } from '../utils/docLanguages';
 import { resolveInvoicePayment } from '../utils/paymentLinks';
 import { generatePdfArtifact } from './pdfGenerator';
 
@@ -16,21 +18,38 @@ export interface EmailDraft {
   body: string;
 }
 
+export type EmailDraftMode = 'default' | 'receipt' | 'reminder';
+
 export function buildDefaultEmailDraft(
   kind: 'quote' | 'invoice',
   doc: Quote | Invoice,
   business: BusinessProfile,
-  asReceipt = false
+  modeOrReceipt: EmailDraftMode | boolean = 'default'
 ): EmailDraft {
+  const mode: EmailDraftMode =
+    typeof modeOrReceipt === 'boolean'
+      ? modeOrReceipt
+        ? 'receipt'
+        : 'default'
+      : modeOrReceipt;
+
   const isQuote = kind === 'quote';
-  const isReceipt = !isQuote && Boolean(asReceipt);
+  const isReceipt = !isQuote && mode === 'receipt';
+  const isReminder = !isQuote && mode === 'reminder';
+
+  const effectiveLang = normalizeDocLanguage(
+    doc.language || business.docStyle?.defaultLanguage
+  );
+  const t = getDocTranslations(effectiveLang);
+
   const docLabel = isQuote
     ? (doc as Quote).docType === 'Estimate'
-      ? 'Estimate'
-      : 'Quote'
+      ? t.estimateLabel
+      : t.quoteLabel
     : isReceipt
-    ? 'Payment Receipt'
-    : 'Invoice';
+    ? t.receiptLabel
+    : t.invoiceLabel;
+
   const isPaidInvoice =
     !isQuote && (getEffectiveInvoiceStatus(doc as Invoice) === 'Paid' || isReceipt);
   const totals = calculateTotals(doc.items, doc.taxRate, {
@@ -39,7 +58,7 @@ export function buildDefaultEmailDraft(
     amountPaid: !isQuote && !isPaidInvoice ? (doc as Invoice).amountPaid : 0,
   });
   const senderName = business.name || 'TabTally';
-  const dateLabel = isQuote ? 'Valid Until' : isReceipt ? 'Paid On' : 'Due Date';
+  const dateLabel = isQuote ? t.validUntil : isReceipt ? t.paidOn : t.dueDate;
   const secondaryDate = isQuote
     ? (doc as Quote).validUntil
     : (doc as Invoice).dueDate;
@@ -61,7 +80,7 @@ export function buildDefaultEmailDraft(
 
   const photoNote =
     Array.isArray(doc.photos) && doc.photos.length > 0
-      ? `\n(${doc.photos.length} job-site photo${doc.photos.length === 1 ? '' : 's'} included in the attached PDF.)\n`
+      ? `\n(${t.photoNotice(doc.photos.length)})\n`
       : '';
 
   // Build "How to Pay" block for unpaid invoices when configured (using remaining Balance Due!)
@@ -73,13 +92,13 @@ export function buildDefaultEmailDraft(
       totals.balanceDue
     );
     if (payment.hasAnyMethod) {
-      const lines: string[] = ['How to Pay:'];
+      const lines: string[] = [`${t.howToPay}:`];
       if (payment.resolvedUrl) {
         lines.push(`${payment.linkLabel}: ${payment.resolvedUrl}`);
       }
       if (payment.eTransferEmail) {
         lines.push(
-          `Interac e-Transfer: ${payment.eTransferEmail} (please include #${doc.number} in the memo)`
+          `Interac e-Transfer: ${payment.eTransferEmail} (#${doc.number})`
         );
       }
       if (payment.paymentInstructions) {
@@ -93,63 +112,117 @@ export function buildDefaultEmailDraft(
     !isQuote && !isPaidInvoice && totals.amountPaid > 0
       ? totals.balanceDue
       : totals.total;
+  const formattedDisplayAmount = formatMoney(displayAmount, doc.currency, true);
+
+  if (isReminder) {
+    const overdueDays = daysOverdue((doc as Invoice).dueDate);
+    const subject =
+      overdueDays > 0
+        ? t.reminderSubjectOverdue(
+            doc.number,
+            senderName,
+            formattedDisplayAmount,
+            overdueDays
+          )
+        : t.reminderSubjectUpcoming(doc.number, senderName, formattedDisplayAmount);
+
+    const intro =
+      overdueDays > 0
+        ? t.reminderIntroOverdue(
+            doc.number,
+            overdueDays,
+            formatDisplayDate((doc as Invoice).dueDate),
+            formattedDisplayAmount
+          )
+        : t.reminderIntroUpcoming(
+            doc.number,
+            formatDisplayDate((doc as Invoice).dueDate),
+            formattedDisplayAmount
+          );
+
+    const body = [
+      t.greeting(doc.clientName),
+      '',
+      intro,
+      '',
+      `${t.invoiceLabel} #: ${doc.number}`,
+      `${t.dueDate}: ${formatDisplayDate((doc as Invoice).dueDate)}`,
+      `${t.balanceDue}: ${formattedDisplayAmount}`,
+      paymentSection,
+      t.reminderClosing,
+      '',
+      t.emailSignoff,
+      senderName,
+      business.phone || '',
+      business.email || '',
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n')
+      .trim();
+
+    return {
+      to: doc.clientEmail || '',
+      subject,
+      body,
+    };
+  }
 
   const subject = isReceipt
-    ? `Payment Receipt for Invoice #${doc.number} from ${senderName} — ${formatMoney(
+    ? `${t.receiptLabel} — ${t.invoiceLabel} #${doc.number} | ${senderName} — ${formatMoney(
         totals.total,
         doc.currency,
         true
-      )} PAID`
-    : `${docLabel} #${doc.number} from ${senderName} — ${formatMoney(
-        displayAmount,
-        doc.currency,
-        true
-      )}`;
+      )} (${t.statusPaid})`
+    : `${docLabel} #${doc.number} — ${senderName} — ${formattedDisplayAmount}`;
 
   const discountLine =
     totals.discountAmount > 0
-      ? `Discount${
+      ? `${t.discount}${
           doc.discountType === 'percent' ? ` (${doc.discountValue}%)` : ''
         }: -${formatMoney(totals.discountAmount, doc.currency)}`
       : '';
 
   const depositLines = isReceipt
     ? [
-        `Total Paid: ${formatMoney(totals.total, doc.currency, true)}`,
-        `Balance Due: ${formatMoney(0, doc.currency, true)} (PAID IN FULL)`,
+        `${t.totalPaid}: ${formatMoney(totals.total, doc.currency, true)}`,
+        `${t.balanceDue}: ${formatMoney(0, doc.currency, true)} (${t.statusPaidInFull})`,
       ]
     : !isQuote && !isPaidInvoice && totals.amountPaid > 0
     ? [
-        `Invoice Total: ${formatMoney(totals.total, doc.currency, true)}`,
-        `Deposit / Paid: -${formatMoney(totals.amountPaid, doc.currency)}`,
-        `Balance Due: ${formatMoney(totals.balanceDue, doc.currency, true)}`,
+        `${t.invoiceTotal}: ${formatMoney(totals.total, doc.currency, true)}`,
+        `${t.depositPaid}: -${formatMoney(totals.amountPaid, doc.currency)}`,
+        `${t.balanceDue}: ${formatMoney(totals.balanceDue, doc.currency, true)}`,
       ]
-    : [`Total: ${formatMoney(totals.total, doc.currency, true)}`];
+    : [
+        `${isQuote ? ((doc as Quote).docType === 'Estimate' ? t.estimatedTotal : t.quotedTotal) : t.totalDue}: ${formatMoney(
+          totals.total,
+          doc.currency,
+          true
+        )}`,
+      ];
 
-  const introLine = isReceipt
-    ? `Thank you for your payment! Please find your paid receipt for Invoice #${doc.number} from ${senderName} below.`
-    : `Please find your ${docLabel.toLowerCase()} (#${doc.number}) from ${senderName} below${
-        isQuote ? ' for your review and approval' : ''
-      }.`;
+  const introLine = isQuote
+    ? t.emailIntroQuote(docLabel, doc.number, senderName)
+    : isReceipt
+    ? t.emailIntroReceipt(doc.number, senderName)
+    : t.emailIntroInvoice(doc.number, senderName);
 
-  const closingLine = isReceipt
-    ? 'We truly appreciate your business. Please keep this receipt for your records and let us know if we can help with anything else!'
-    : 'Please reply to this email if you have any questions or would like to proceed.';
+  const closingLine = isReceipt ? t.emailClosingReceipt : t.emailClosingStandard;
 
   const body = [
-    `Hi ${doc.clientName || 'there'},`,
+    t.greeting(doc.clientName),
     '',
     introLine,
     '',
-    `${isReceipt ? 'Invoice #' : `${docLabel} #`}: ${doc.number}`,
-    `Issue Date: ${formatDisplayDate(doc.issueDate)}`,
+    `${isReceipt ? `${t.invoiceLabel} #` : `${docLabel} #`}: ${doc.number}`,
+    `${t.issueDate}: ${formatDisplayDate(doc.issueDate)}`,
     `${dateLabel}: ${secondaryDateDisplay}`,
-    doc.serviceAddress ? `Location: ${doc.serviceAddress}` : '',
+    doc.serviceAddress ? `${t.serviceLocation}: ${doc.serviceAddress}` : '',
     '',
-    'Summary of Items:',
+    t.emailSummaryHeading,
     itemLines,
     '',
-    `Subtotal: ${formatMoney(totals.subtotal, doc.currency)}`,
+    `${t.subtotal}: ${formatMoney(totals.subtotal, doc.currency)}`,
     discountLine,
     `${doc.taxLabel || 'Tax'} (${doc.taxRate}%): ${formatMoney(
       totals.taxAmount,
@@ -158,10 +231,10 @@ export function buildDefaultEmailDraft(
     ...depositLines,
     paymentSection,
     photoNote,
-    doc.notes ? `Notes: ${doc.notes}\n` : '',
+    doc.notes ? `${t.notesAndTerms}: ${doc.notes}\n` : '',
     closingLine,
     '',
-    'Best regards,',
+    t.emailSignoff,
     senderName,
     business.phone || '',
     business.email || '',

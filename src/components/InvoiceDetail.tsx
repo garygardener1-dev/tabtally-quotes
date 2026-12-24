@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  BellRing,
   Calendar,
   Camera,
   Check,
@@ -14,6 +15,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Languages,
   Loader2,
   Mail,
   MapPin,
@@ -21,19 +23,33 @@ import {
   Phone,
   QrCode,
   Receipt,
+  Repeat,
   Settings,
   Trash2,
 } from 'lucide-react';
-import type { BusinessProfile, CurrencyCode, Invoice } from '../types';
+import type {
+  BusinessProfile,
+  CurrencyCode,
+  DocumentLanguage,
+  Invoice,
+  RecurrenceFrequency,
+} from '../types';
 import {
+  addRecurrenceInterval,
   calculateTotals,
   CURRENCIES,
+  daysOverdue,
   formatDisplayDate,
   formatMoney,
   formatTimestamp,
   getEffectiveInvoiceStatus,
   roundCurrency,
+  todayISO,
 } from '../utils/calculations';
+import {
+  DOCUMENT_LANGUAGES,
+  normalizeDocLanguage,
+} from '../utils/docLanguages';
 import {
   isValidPaymentUrl,
   resolveInvoicePayment,
@@ -53,6 +69,7 @@ interface InvoiceDetailProps {
   onDownloadReceipt: (invoice: Invoice) => Promise<void>;
   onOpenEmail: (invoice: Invoice) => void;
   onOpenEmailReceipt: (invoice: Invoice) => void;
+  onOpenReminder: (invoice: Invoice) => void;
   onOpenShare: (invoice: Invoice) => void;
   onViewSourceQuote?: (quoteId: string) => void;
   onOpenDisclaimer: () => void;
@@ -72,6 +89,7 @@ export function InvoiceDetail({
   onDownloadReceipt,
   onOpenEmail,
   onOpenEmailReceipt,
+  onOpenReminder,
   onOpenShare,
   onViewSourceQuote,
   onOpenDisclaimer,
@@ -85,6 +103,10 @@ export function InvoiceDetail({
 
   const effectiveStatus = getEffectiveInvoiceStatus(invoice);
   const isPaid = effectiveStatus === 'Paid';
+  const overdueDays = !isPaid ? daysOverdue(invoice.dueDate) : 0;
+  const effectiveLang = normalizeDocLanguage(
+    invoice.language || business.docStyle?.defaultLanguage
+  );
   const totals = calculateTotals(invoice.items, invoice.taxRate, {
     discountType: invoice.discountType,
     discountValue: invoice.discountValue,
@@ -124,6 +146,36 @@ export function InvoiceDetail({
     onUpdateInvoice({
       ...invoice,
       currency: newCurrency,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleLanguageChange = (newLanguage: DocumentLanguage) => {
+    onUpdateInvoice({
+      ...invoice,
+      language: newLanguage,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleRecurrenceChange = (newRecurrence: RecurrenceFrequency) => {
+    const nextDate =
+      newRecurrence === 'none'
+        ? undefined
+        : invoice.nextRecurrenceDate ||
+          addRecurrenceInterval(invoice.issueDate || todayISO(), newRecurrence);
+    onUpdateInvoice({
+      ...invoice,
+      recurrence: newRecurrence,
+      nextRecurrenceDate: nextDate,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleNextRecurrenceDateChange = (nextDate: string) => {
+    onUpdateInvoice({
+      ...invoice,
+      nextRecurrenceDate: nextDate,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -290,6 +342,65 @@ export function InvoiceDetail({
         </div>
       )}
 
+      {/* 1-Tap Payment Reminder Banner (Unpaid / Overdue Invoices) */}
+      {!isPaid && (
+        <div
+          className={`rounded-2xl border px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            overdueDays > 0
+              ? 'border-rose-200 bg-gradient-to-r from-rose-50 via-rose-50/70 to-white'
+              : 'border-amber-200 bg-gradient-to-r from-amber-50/80 via-amber-50/40 to-white'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${
+                overdueDays > 0 ? 'bg-rose-600' : 'bg-amber-600'
+              }`}
+            >
+              <BellRing className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <p
+                className={`text-sm font-extrabold ${
+                  overdueDays > 0 ? 'text-rose-950' : 'text-amber-950'
+                }`}
+              >
+                {overdueDays > 0
+                  ? `${overdueDays} Day${overdueDays === 1 ? '' : 's'} Overdue — Send a Payment Reminder`
+                  : 'Need a Gentle Follow-Up?'}
+              </p>
+              <p
+                className={`text-xs ${
+                  overdueDays > 0 ? 'text-rose-800' : 'text-amber-800'
+                }`}
+              >
+                {invoice.lastReminderSentAt
+                  ? `Last reminded ${formatTimestamp(invoice.lastReminderSentAt)}${
+                      invoice.reminderCount && invoice.reminderCount > 1
+                        ? ` (${invoice.reminderCount} reminders sent)`
+                        : ''
+                    }.`
+                  : 'Pre-fills a polite reminder with Balance Due & your Pay Online / e-Transfer link.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            id="invoice-send-reminder-btn"
+            onClick={() => onOpenReminder(invoice)}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-sm transition-all ${
+              overdueDays > 0
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'bg-amber-600 hover:bg-amber-700'
+            }`}
+          >
+            <BellRing className="h-4 w-4" />
+            Send Reminder
+          </button>
+        </div>
+      )}
+
       {/* Source Quote/Estimate Link */}
       {invoice.sourceQuoteNumber && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-xs text-slate-600">
@@ -316,8 +427,8 @@ export function InvoiceDetail({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="lg:col-span-2 space-y-6">
-          {/* Client Info + Due Date & Currency */}
-          <section className="card-surface p-5 sm:p-6">
+          {/* Client Info + Due Date, Currency & Language */}
+          <section className="card-surface p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-1.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
@@ -348,7 +459,7 @@ export function InvoiceDetail({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-1 gap-3 w-full sm:w-48">
+              <div className="grid grid-cols-2 sm:grid-cols-1 gap-3 w-full sm:w-52">
                 <div>
                   <label
                     htmlFor="invoice-due-date-input"
@@ -389,7 +500,79 @@ export function InvoiceDetail({
                     ))}
                   </select>
                 </div>
+
+                <div className="col-span-2 sm:col-span-1">
+                  <label
+                    htmlFor="invoice-language-select"
+                    className="label-text flex items-center gap-1"
+                  >
+                    <Languages className="h-3 w-3 text-blue-600" />
+                    PDF &amp; Email Language
+                  </label>
+                  <select
+                    id="invoice-language-select"
+                    value={effectiveLang}
+                    onChange={(e) =>
+                      handleLanguageChange(e.target.value as DocumentLanguage)
+                    }
+                    className="input-field py-2 text-xs font-semibold"
+                  >
+                    {DOCUMENT_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeName}
+                        {lang.nativeName !== lang.englishName
+                          ? ` (${lang.englishName})`
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+            </div>
+
+            {/* Recurring Schedule Controls */}
+            <div className="border-t border-slate-100 pt-3.5 flex flex-wrap items-end justify-between gap-3">
+              <div className="flex-1 min-w-[170px]">
+                <label
+                  htmlFor="invoice-recurrence-select"
+                  className="label-text flex items-center gap-1.5"
+                >
+                  <Repeat className="h-3.5 w-3.5 text-blue-600" />
+                  Recurring Invoice Schedule
+                </label>
+                <select
+                  id="invoice-recurrence-select"
+                  value={invoice.recurrence || 'none'}
+                  onChange={(e) =>
+                    handleRecurrenceChange(e.target.value as RecurrenceFrequency)
+                  }
+                  className="input-field py-2 text-xs font-semibold"
+                >
+                  <option value="none">One-Time Invoice (Not Recurring)</option>
+                  <option value="weekly">Repeats Weekly (Every 7 Days)</option>
+                  <option value="biweekly">Repeats Every 2 Weeks</option>
+                  <option value="monthly">Repeats Monthly</option>
+                  <option value="quarterly">Repeats Quarterly (Every 3 Months)</option>
+                </select>
+              </div>
+
+              {invoice.recurrence && invoice.recurrence !== 'none' && (
+                <div className="w-full sm:w-48">
+                  <label
+                    htmlFor="invoice-next-bill-date"
+                    className="label-text text-[11px]"
+                  >
+                    Next Bill Date
+                  </label>
+                  <input
+                    id="invoice-next-bill-date"
+                    type="date"
+                    value={invoice.nextRecurrenceDate || ''}
+                    onChange={(e) => handleNextRecurrenceDateChange(e.target.value)}
+                    className="input-field py-2 text-xs"
+                  />
+                </div>
+              )}
             </div>
           </section>
 

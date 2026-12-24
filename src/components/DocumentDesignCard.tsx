@@ -1,6 +1,7 @@
-import { Check, Palette, RotateCcw } from 'lucide-react';
+import { Check, Globe, Palette, RotateCcw } from 'lucide-react';
 import type {
   BusinessProfile,
+  DocumentLanguage,
   DocumentStyleSettings,
   PdfTemplateStyle,
 } from '../types';
@@ -9,6 +10,12 @@ import {
   DEFAULT_DOCUMENT_STYLE,
 } from '../data/sampleData';
 import { formatMoney } from '../utils/calculations';
+import {
+  DOCUMENT_LANGUAGES,
+  getDocTranslations,
+  getLanguageOption,
+  normalizeDocLanguage,
+} from '../utils/docLanguages';
 
 interface DocumentDesignCardProps {
   business: BusinessProfile;
@@ -36,7 +43,15 @@ export function DocumentDesignCard({
     ? style.accentColor
     : '#2563eb';
 
-  const previewTitle = (style.quoteTitle || 'QUOTE').trim().toUpperCase();
+  const activeLang = normalizeDocLanguage(style.defaultLanguage);
+  const t = getDocTranslations(activeLang);
+  const langOpt = getLanguageOption(activeLang);
+
+  const rawQuoteTitle = (style.quoteTitle || 'QUOTE').trim();
+  const previewTitle =
+    activeLang !== 'en' && rawQuoteTitle.toUpperCase() === 'QUOTE'
+      ? t.quoteHeading
+      : rawQuoteTitle.toUpperCase();
   const previewPrefix = (style.quotePrefix || 'QT-').trim();
 
   return (
@@ -52,7 +67,7 @@ export function DocumentDesignCard({
               Customize Quotes &amp; Invoices
             </h2>
             <p className="text-xs text-slate-500">
-              Pick your PDF template, brand color, titles, numbering prefixes &amp; layout options
+              Pick PDF language (10 languages incl. Welsh), template, brand color, titles &amp; layout options
             </p>
           </div>
         </div>
@@ -73,8 +88,8 @@ export function DocumentDesignCard({
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
             Live PDF Letterhead Preview
           </span>
-          <span className="text-[10px] font-semibold text-slate-400">
-            {TEMPLATES.find((t) => t.id === style.template)?.label} Template
+          <span className="text-[10px] font-semibold text-slate-500">
+            {TEMPLATES.find((tpl) => tpl.id === style.template)?.label} &bull; {langOpt.nativeName}
           </span>
         </div>
 
@@ -202,14 +217,14 @@ export function DocumentDesignCard({
                   className="text-[8px] font-bold uppercase tracking-wider"
                   style={{ color: accent }}
                 >
-                  Prepared For
+                  {t.preparedFor}
                 </p>
                 <p className="font-bold text-slate-900">Sample Client</p>
               </div>
               {style.showServiceAddress && (
                 <div className="text-right">
                   <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
-                    Job Location
+                    {t.serviceLocation}
                   </p>
                   <p className="text-slate-600">88 Birchview Cres</p>
                 </div>
@@ -218,9 +233,7 @@ export function DocumentDesignCard({
 
             <div className="rounded-md overflow-hidden border border-slate-200">
               <div
-                className={`grid ${
-                  style.showQtyAndUnitPrice ? 'grid-cols-12' : 'grid-cols-12'
-                } px-2.5 py-1.5 text-[8.5px] font-bold uppercase tracking-wider ${
+                className={`grid grid-cols-12 px-2.5 py-1.5 text-[8.5px] font-bold uppercase tracking-wider ${
                   style.template === 'minimal'
                     ? 'bg-white text-slate-800 border-b-2 border-slate-900'
                     : 'text-white'
@@ -239,12 +252,12 @@ export function DocumentDesignCard({
                     style.showQtyAndUnitPrice ? 'col-span-6' : 'col-span-9'
                   }
                 >
-                  Description
+                  {t.description}
                 </span>
                 {style.showQtyAndUnitPrice && (
                   <>
-                    <span className="col-span-2 text-right">Qty</span>
-                    <span className="col-span-2 text-right">Price</span>
+                    <span className="col-span-2 text-right truncate">{t.qtyHrs}</span>
+                    <span className="col-span-2 text-right truncate">{t.unitPrice}</span>
                   </>
                 )}
                 <span
@@ -254,7 +267,7 @@ export function DocumentDesignCard({
                       : 'col-span-3 text-right'
                   }
                 >
-                  Amount
+                  {t.amount}
                 </span>
               </div>
               <div className="grid grid-cols-12 px-2.5 py-1.5 text-[9.5px] bg-white">
@@ -290,7 +303,7 @@ export function DocumentDesignCard({
                 className="flex items-center gap-4 border-t-2 pt-1.5 text-[10px] font-extrabold"
                 style={{ borderColor: accent }}
               >
-                <span className="text-slate-700 uppercase">Total</span>
+                <span className="text-slate-700 uppercase">{t.quotedTotal}</span>
                 <span className="font-mono" style={{ color: accent }}>
                   {formatMoney(209.05, business.currency, true)}
                 </span>
@@ -300,10 +313,10 @@ export function DocumentDesignCard({
             {style.showBlankSignatureLine && (
               <div className="flex items-end justify-between gap-4 pt-2 border-t border-dashed border-slate-200 text-[8.5px] text-slate-400">
                 <span className="flex-1 border-b border-slate-300 pb-0.5">
-                  Authorized Signature
+                  {t.blankSignatureLine}
                 </span>
                 <span className="w-20 border-b border-slate-300 pb-0.5">
-                  Date
+                  {t.blankDateLine}
                 </span>
               </div>
             )}
@@ -315,6 +328,40 @@ export function DocumentDesignCard({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Default Document & PDF Language Selector (10 Languages incl. Welsh) */}
+      <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-3.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="default-doc-language-select"
+            className="label-text mb-0 flex items-center gap-1.5 text-slate-800"
+          >
+            <Globe className="h-3.5 w-3.5 text-blue-600" />
+            Default PDF &amp; Email Language (10 Languages)
+          </label>
+          <span className="text-[11px] font-semibold text-blue-700">
+            Per-doc override supported
+          </span>
+        </div>
+        <select
+          id="default-doc-language-select"
+          value={activeLang}
+          onChange={(e) =>
+            onUpdateStyle({ defaultLanguage: e.target.value as DocumentLanguage })
+          }
+          className="input-field py-2 text-xs sm:text-sm bg-white"
+        >
+          {DOCUMENT_LANGUAGES.map((lang) => (
+            <option key={lang.code} value={lang.code}>
+              {lang.nativeName}
+              {lang.nativeName !== lang.englishName ? ` (${lang.englishName})` : ''}
+            </option>
+          ))}
+        </select>
+        <p className="text-[11px] text-slate-500">
+          Automatically translates PDF headings, table labels, totals, Paid Receipts, and default email/reminder text. You can also switch language on any individual quote or invoice.
+        </p>
       </div>
 
       {/* Template Style Selector */}

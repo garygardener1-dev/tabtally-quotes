@@ -10,6 +10,7 @@ import {
   Mail,
   MapPin,
   Plus,
+  Repeat,
   Search,
 } from 'lucide-react';
 import type { CurrencyCode, Invoice, InvoiceStatus } from '../types';
@@ -18,6 +19,7 @@ import {
   formatDisplayDate,
   formatMoney,
   getEffectiveInvoiceStatus,
+  todayISO,
 } from '../utils/calculations';
 import { InvoiceStatusBadge, SampleBadge } from './StatusBadge';
 
@@ -25,6 +27,7 @@ interface InvoicesListViewProps {
   invoices: Invoice[];
   currency: CurrencyCode;
   onCreateInvoice: () => void;
+  onGenerateNextRecurring?: (invoice: Invoice) => void;
   onExportCsv: () => Promise<void>;
   onOpenInvoice: (invoice: Invoice) => void;
   onTogglePaid: (invoiceId: string) => void;
@@ -37,6 +40,7 @@ export function InvoicesListView({
   invoices,
   currency,
   onCreateInvoice,
+  onGenerateNextRecurring,
   onExportCsv,
   onOpenInvoice,
   onTogglePaid,
@@ -48,6 +52,17 @@ export function InvoicesListView({
   const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>('All');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
+
+  const dueRecurringInvoices = useMemo(() => {
+    const today = todayISO();
+    return invoices.filter(
+      (inv) =>
+        inv.recurrence &&
+        inv.recurrence !== 'none' &&
+        inv.nextRecurrenceDate &&
+        inv.nextRecurrenceDate <= today
+    );
+  }, [invoices]);
 
   const stats = useMemo(() => {
     let unpaidBalance = 0;
@@ -168,6 +183,47 @@ export function InvoicesListView({
           </button>
         </div>
       </div>
+
+      {/* Recurring Invoices Due Banner */}
+      {dueRecurringInvoices.length > 0 && onGenerateNextRecurring && (
+        <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-blue-50/70 to-white p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-blue-900">
+            <Repeat className="h-4 w-4 text-blue-600 shrink-0" />
+            <p className="text-xs sm:text-sm font-extrabold">
+              Recurring Invoices Ready to Bill ({dueRecurringInvoices.length})
+            </p>
+          </div>
+          <div className="space-y-2">
+            {dueRecurringInvoices.map((recInv) => (
+              <div
+                key={recInv.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-blue-100 px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    {recInv.clientName}{' '}
+                    <span className="font-mono text-xs text-slate-500">
+                      (from #{recInv.number})
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Repeats {recInv.recurrence} &bull; Due to bill{' '}
+                    {formatDisplayDate(recInv.nextRecurrenceDate || '')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onGenerateNextRecurring(recInv)}
+                  className="btn-primary py-1.5 px-3 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Create Next Invoice
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Money & Tax Summary Dashboard */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

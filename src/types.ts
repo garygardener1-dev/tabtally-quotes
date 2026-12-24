@@ -23,10 +23,23 @@ export type QuoteStatus = 'Draft' | 'Sent' | 'Approved' | 'Converted';
 export type InvoiceStatus = 'Unpaid' | 'Paid' | 'Overdue';
 export type DiscountType = 'percent' | 'fixed';
 export type PdfTemplateStyle = 'modern' | 'bold' | 'minimal';
+export type RecurrenceFrequency = 'none' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
+export type DocumentLanguage =
+  | 'en'
+  | 'fr'
+  | 'es'
+  | 'cy'
+  | 'de'
+  | 'it'
+  | 'pt'
+  | 'nl'
+  | 'pl'
+  | 'sv';
 
 export interface DocumentStyleSettings {
   template: PdfTemplateStyle;
   accentColor: string;
+  defaultLanguage?: DocumentLanguage;
   quoteTitle: string;
   estimateTitle: string;
   invoiceTitle: string;
@@ -105,6 +118,7 @@ export interface Quote {
   id: string;
   docType: QuoteDocType; // 'Quote' | 'Estimate'
   number: string; // e.g., QT-1001 or EST-1001
+  language?: DocumentLanguage;
   clientId?: string;
   clientName: string;
   clientEmail: string;
@@ -132,6 +146,7 @@ export interface Quote {
 export interface Invoice {
   id: string;
   number: string; // e.g., INV-1001
+  language?: DocumentLanguage;
   sourceQuoteId?: string;
   sourceQuoteNumber?: string;
   sourceDocType?: QuoteDocType;
@@ -155,6 +170,10 @@ export interface Invoice {
   notes: string;
   paymentLinkOverride?: string;
   includePaymentOptions?: boolean;
+  recurrence?: RecurrenceFrequency;
+  nextRecurrenceDate?: string;
+  lastReminderSentAt?: string;
+  reminderCount?: number;
   isSample?: boolean;
   createdAt: string;
   updatedAt: string;

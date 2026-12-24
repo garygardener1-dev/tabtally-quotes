@@ -23,6 +23,7 @@ import type {
   Client,
   CurrencyCode,
   DiscountType,
+  DocumentLanguage,
   Invoice,
   InvoiceStatus,
   LineItem,
@@ -43,7 +44,9 @@ import {
   roundCurrency,
   todayISO,
 } from '../utils/calculations';
+import { DOCUMENT_LANGUAGES, normalizeDocLanguage } from '../utils/docLanguages';
 import { resizeJobPhotoFile } from '../utils/imageResize';
+import { JobTimerWidget } from './JobTimerWidget';
 
 const MAX_PHOTOS_PER_DOC = 8;
 
@@ -130,6 +133,9 @@ export function QuoteBuilder({
   );
   const [currency, setCurrency] = useState<CurrencyCode>(
     existingDoc?.currency || business.currency
+  );
+  const [language, setLanguage] = useState<DocumentLanguage>(
+    normalizeDocLanguage(existingDoc?.language || business.docStyle?.defaultLanguage)
   );
   const [taxLabel, setTaxLabel] = useState(existingDoc?.taxLabel ?? business.taxLabel);
   const [taxRate, setTaxRate] = useState<number>(existingDoc?.taxRate ?? business.taxRate);
@@ -389,6 +395,7 @@ export function QuoteBuilder({
       const invoice: Invoice = {
         id: existingInvoice?.id || generateId('inv'),
         number: number.trim() || nextInvoiceNumber,
+        language,
         sourceQuoteId: existingInvoice?.sourceQuoteId,
         sourceQuoteNumber: existingInvoice?.sourceQuoteNumber,
         sourceDocType: existingInvoice?.sourceDocType,
@@ -415,6 +422,10 @@ export function QuoteBuilder({
         notes: notes.trim(),
         paymentLinkOverride: existingInvoice?.paymentLinkOverride || '',
         includePaymentOptions: existingInvoice?.includePaymentOptions !== false,
+        recurrence: existingInvoice?.recurrence || 'none',
+        nextRecurrenceDate: existingInvoice?.nextRecurrenceDate,
+        lastReminderSentAt: existingInvoice?.lastReminderSentAt,
+        reminderCount: existingInvoice?.reminderCount || 0,
         isSample: existingInvoice?.isSample ? true : false,
         createdAt: existingInvoice?.createdAt || now,
         updatedAt: now,
@@ -428,6 +439,7 @@ export function QuoteBuilder({
       id: existingQuote?.id || generateId('quote'),
       docType,
       number: number.trim() || fallbackNum,
+      language,
       clientId: selectedClientId || undefined,
       clientName: clientName.trim(),
       clientEmail: clientEmail.trim(),
@@ -663,6 +675,22 @@ export function QuoteBuilder({
                 Add Custom Item
               </button>
             </div>
+
+            <JobTimerWidget
+              currency={currency}
+              onAddTrackedLineItem={(tracked) =>
+                setItems((prev) => [
+                  ...prev,
+                  {
+                    id: generateId('item'),
+                    description: tracked.description,
+                    quantity: tracked.quantity,
+                    unitPrice: tracked.unitPrice,
+                    taxable: true,
+                  },
+                ])
+              }
+            />
 
             <div className="space-y-3">
               {items.map((item, idx) => {
@@ -1006,6 +1034,31 @@ export function QuoteBuilder({
                   {CURRENCIES.map((c) => (
                     <option key={c.code} value={c.code}>
                       {c.code} ({c.symbol.trim()}) — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-span-2">
+                <label
+                  htmlFor="quote-language-select"
+                  className="label-text flex items-center gap-1"
+                >
+                  <Globe className="h-3 w-3 text-blue-600" />
+                  PDF &amp; Email Language
+                </label>
+                <select
+                  id="quote-language-select"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as DocumentLanguage)}
+                  className="input-field font-semibold text-xs sm:text-sm"
+                >
+                  {DOCUMENT_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.nativeName}
+                      {lang.nativeName !== lang.englishName
+                        ? ` (${lang.englishName})`
+                        : ''}
                     </option>
                   ))}
                 </select>

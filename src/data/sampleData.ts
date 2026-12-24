@@ -74,6 +74,7 @@ export const ACCENT_COLOR_PRESETS = [
 export const DEFAULT_DOCUMENT_STYLE = {
   template: 'modern' as const,
   accentColor: '#2563eb',
+  defaultLanguage: 'en' as const,
   quoteTitle: 'QUOTE',
   estimateTitle: 'ESTIMATE',
   invoiceTitle: 'INVOICE',

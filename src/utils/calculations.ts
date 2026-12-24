@@ -196,6 +196,49 @@ export function getEffectiveInvoiceStatus(invoice: Invoice): InvoiceStatus {
   return invoice.status;
 }
 
+export function daysBetweenISO(startISO: string, endISO: string): number {
+  const s = startISO.split('-').map(Number);
+  const e = endISO.split('-').map(Number);
+  if (s.length !== 3 || e.length !== 3) return 0;
+  const startUtc = Date.UTC(s[0], s[1] - 1, s[2]);
+  const endUtc = Date.UTC(e[0], e[1] - 1, e[2]);
+  return Math.round((endUtc - startUtc) / (1000 * 60 * 60 * 24));
+}
+
+export function daysOverdue(dueDateISO: string): number {
+  if (!dueDateISO) return 0;
+  return Math.max(0, daysBetweenISO(dueDateISO, todayISO()));
+}
+
+export function addRecurrenceInterval(
+  baseDateISO: string,
+  recurrence: 'none' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly'
+): string {
+  const base = baseDateISO || todayISO();
+  if (recurrence === 'weekly') return addDaysISO(base, 7);
+  if (recurrence === 'biweekly') return addDaysISO(base, 14);
+  if (recurrence === 'monthly' || recurrence === 'quarterly') {
+    const months = recurrence === 'monthly' ? 1 : 3;
+    const parts = base.split('-').map(Number);
+    const year = parts.length === 3 ? parts[0] : new Date().getFullYear();
+    const monthIdx = parts.length === 3 ? parts[1] - 1 : new Date().getMonth();
+    const day = parts.length === 3 ? parts[2] : new Date().getDate();
+
+    const targetMonthDate = new Date(year, monthIdx + months, 1);
+    const maxDay = new Date(
+      targetMonthDate.getFullYear(),
+      targetMonthDate.getMonth() + 1,
+      0
+    ).getDate();
+    const clampedDay = Math.min(day, maxDay);
+    const y = targetMonthDate.getFullYear();
+    const m = String(targetMonthDate.getMonth() + 1).padStart(2, '0');
+    const d = String(clampedDay).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return base;
+}
+
 export function generateId(prefix = 'id'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;

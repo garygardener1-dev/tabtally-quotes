@@ -14,6 +14,7 @@ function migrateQuote(raw: Partial<Quote>): Quote {
     id: raw.id || 'quote_migrated',
     docType: raw.docType === 'Estimate' ? 'Estimate' : 'Quote',
     number: raw.number || 'QT-1000',
+    language: raw.language,
     clientId: raw.clientId,
     clientName: raw.clientName || 'Client',
     clientEmail: raw.clientEmail || '',
@@ -46,6 +47,7 @@ function migrateInvoice(raw: Partial<Invoice>): Invoice {
   return {
     id: raw.id || 'inv_migrated',
     number: raw.number || 'INV-1000',
+    language: raw.language,
     sourceQuoteId: raw.sourceQuoteId,
     sourceQuoteNumber: raw.sourceQuoteNumber,
     sourceDocType: raw.sourceDocType === 'Estimate' ? 'Estimate' : raw.sourceDocType === 'Quote' ? 'Quote' : undefined,
@@ -70,6 +72,10 @@ function migrateInvoice(raw: Partial<Invoice>): Invoice {
     paymentLinkOverride:
       typeof raw.paymentLinkOverride === 'string' ? raw.paymentLinkOverride : '',
     includePaymentOptions: raw.includePaymentOptions !== false,
+    recurrence: raw.recurrence || 'none',
+    nextRecurrenceDate: raw.nextRecurrenceDate,
+    lastReminderSentAt: raw.lastReminderSentAt,
+    reminderCount: typeof raw.reminderCount === 'number' ? raw.reminderCount : 0,
     isSample: Boolean(raw.isSample),
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || new Date().toISOString(),

@@ -16,6 +16,7 @@ import type { BusinessProfile, Invoice, Quote } from '../types';
 import {
   buildDefaultEmailDraft,
   sendDocumentByEmail,
+  type EmailDraftMode,
   type EmailSendResult,
 } from '../services/emailService';
 import { calculateTotals, getEffectiveInvoiceStatus } from '../utils/calculations';
@@ -25,6 +26,7 @@ interface SendEmailModalProps {
   isOpen: boolean;
   kind: 'quote' | 'invoice';
   doc: Quote | Invoice | null;
+  mode?: EmailDraftMode;
   asReceipt?: boolean;
   business: BusinessProfile;
   isPro: boolean;
@@ -37,6 +39,7 @@ export function SendEmailModal({
   isOpen,
   kind,
   doc,
+  mode,
   asReceipt = false,
   business,
   isPro,
@@ -44,6 +47,7 @@ export function SendEmailModal({
   onSent,
   onOpenDisclaimer,
 }: SendEmailModalProps) {
+  const effectiveMode: EmailDraftMode = mode || (asReceipt ? 'receipt' : 'default');
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -56,7 +60,7 @@ export function SendEmailModal({
 
   useEffect(() => {
     if (!isOpen || !doc) return;
-    const draft = buildDefaultEmailDraft(kind, doc, business, asReceipt);
+    const draft = buildDefaultEmailDraft(kind, doc, business, effectiveMode);
     setTo(draft.to);
     setSubject(draft.subject);
     setBody(draft.body);
@@ -65,12 +69,13 @@ export function SendEmailModal({
     setMarkAsSent(kind === 'quote' && (doc as Quote).status === 'Draft');
     setError('');
     setCopied(false);
-  }, [isOpen, kind, doc, business, asReceipt]);
+  }, [isOpen, kind, doc, business, effectiveMode]);
 
   if (!isOpen || !doc) return null;
 
   const isQuote = kind === 'quote';
-  const isReceipt = !isQuote && Boolean(asReceipt);
+  const isReceipt = !isQuote && effectiveMode === 'receipt';
+  const isReminder = !isQuote && effectiveMode === 'reminder';
   const invoicePayment =
     !isQuote && !isReceipt && getEffectiveInvoiceStatus(doc as Invoice) !== 'Paid'
       ? resolveInvoicePayment(
@@ -89,6 +94,8 @@ export function SendEmailModal({
       : 'Quote'
     : isReceipt
     ? 'Paid Receipt'
+    : isReminder
+    ? 'Payment Reminder'
     : 'Invoice';
   const photoCount = Array.isArray(doc.photos) ? doc.photos.length : 0;
 
@@ -154,7 +161,15 @@ export function SendEmailModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white">
+            <div
+              className={`flex h-9 w-9 items-center justify-center rounded-xl text-white ${
+                isReceipt
+                  ? 'bg-emerald-600'
+                  : isReminder
+                  ? 'bg-amber-600'
+                  : 'bg-blue-600'
+              }`}
+            >
               <Mail className="h-4 w-4" />
             </div>
             <div>
@@ -162,7 +177,9 @@ export function SendEmailModal({
                 id="send-email-modal-title"
                 className="text-base font-bold text-slate-900"
               >
-                Email {docLabel} #{doc.number}
+                {isReminder
+                  ? `Send Payment Reminder #${doc.number}`
+                  : `Email ${docLabel} #${doc.number}`}
               </h2>
               <p className="text-xs text-slate-500">
                 Opens your email app with details &amp; PDF ready to send

@@ -46,8 +46,14 @@ import { isNativeAndroid } from './services/nativeShare';
 import { mergeBackups, type MergeStats } from './utils/syncMerge';
 import { generateAndDownloadPdf } from './services/pdfGenerator';
 import { exportInvoicesCsv } from './services/csvExport';
-import type { EmailSendResult } from './services/emailService';
-import { addDaysISO, generateId, todayISO } from './utils/calculations';
+import type { EmailDraftMode, EmailSendResult } from './services/emailService';
+import {
+  addDaysISO,
+  addRecurrenceInterval,
+  daysBetweenISO,
+  generateId,
+  todayISO,
+} from './utils/calculations';
 import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { QuotesListView } from './components/QuotesListView';
@@ -103,8 +109,9 @@ export default function App() {
     open: boolean;
     kind: 'quote' | 'invoice';
     doc: Quote | Invoice | null;
+    mode?: EmailDraftMode;
     asReceipt?: boolean;
-  }>({ open: false, kind: 'quote', doc: null, asReceipt: false });
+  }>({ open: false, kind: 'quote', doc: null, mode: 'default', asReceipt: false });
   const [shareModal, setShareModal] = useState<{
     open: boolean;
     kind: 'quote' | 'invoice';
@@ -888,6 +895,71 @@ export default function App() {
     );
   };
 
+  const handleGenerateNextRecurringInvoice = (sourceInv: Invoice) => {
+    if (!ensureCanCreateDocument('create unlimited recurring invoices')) {
+      return;
+    }
+    const freq = sourceInv.recurrence || 'none';
+    if (freq === 'none') return;
+
+    const now = new Date().toISOString();
+    const today = todayISO();
+    const spanDays = Math.max(
+      1,
+      daysBetweenISO(sourceInv.issueDate || today, sourceInv.dueDate || addDaysISO(today, 14))
+    );
+    const invoiceNumber = `${getDocPrefixes().invoice}${data.nextInvoiceSeq}`;
+    const nextCycleDate = addRecurrenceInterval(today, freq);
+
+    const nextInvoice: Invoice = {
+      ...sourceInv,
+      id: generateId('inv'),
+      number: invoiceNumber,
+      issueDate: today,
+      dueDate: addDaysISO(today, spanDays),
+      status: 'Unpaid',
+      paidAt: undefined,
+      amountPaid: 0,
+      lastReminderSentAt: undefined,
+      reminderCount: 0,
+      recurrence: freq,
+      nextRecurrenceDate: nextCycleDate,
+      items: sourceInv.items.map((item) => ({ ...item, id: generateId('item') })),
+      photos: [],
+      isSample: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setData((prev) => {
+      const updatedInvoices = prev.invoices.map((inv) =>
+        inv.id === sourceInv.id
+          ? {
+              ...inv,
+              recurrence: 'none' as const,
+              nextRecurrenceDate: undefined,
+              updatedAt: now,
+            }
+          : inv
+      );
+      const nextData: AppData = {
+        ...prev,
+        invoices: [nextInvoice, ...updatedInvoices],
+        nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+
+    setActiveTab('invoices');
+    setScreen({ type: 'invoice-detail', invoiceId: nextInvoice.id });
+    notify(
+      'success',
+      `Created Recurring Invoice #${nextInvoice.number}`,
+      `Next ${freq} cycle scheduled for ${nextCycleDate}.`
+    );
+  };
+
   const handleConvertQuoteToInvoice = (
     quote: Quote,
     selectedItems: LineItem[],
@@ -903,6 +975,7 @@ export default function App() {
     const newInvoice: Invoice = {
       id: generateId('inv'),
       number: invoiceNumber,
+      language: quote.language,
       sourceQuoteId: quote.id,
       sourceQuoteNumber: quote.number,
       sourceDocType: quote.docType || 'Quote',
@@ -1166,6 +1239,32 @@ export default function App() {
   const handleEmailSent = (result: EmailSendResult, shouldMarkSent: boolean) => {
     if (shouldMarkSent && emailModal.kind === 'quote' && emailModal.doc) {
       handleQuoteStatusChange(emailModal.doc.id, 'Sent');
+    }
+
+    if (
+      emailModal.mode === 'reminder' &&
+      emailModal.kind === 'invoice' &&
+      emailModal.doc
+    ) {
+      const invId = emailModal.doc.id;
+      const now = new Date().toISOString();
+      setData((prev) => {
+        const nextData: AppData = {
+          ...prev,
+          invoices: prev.invoices.map((inv) =>
+            inv.id === invId
+              ? {
+                  ...inv,
+                  lastReminderSentAt: now,
+                  reminderCount: (inv.reminderCount || 0) + 1,
+                  updatedAt: now,
+                }
+              : inv
+          ),
+        };
+        scheduleSilentAutoBackup(nextData);
+        return nextData;
+      });
     }
 
     if (result.mode === 'native-android') {
@@ -1572,10 +1671,31 @@ export default function App() {
             onDownloadPdf={(inv) => handleDownloadInvoicePdf(inv, false)}
             onDownloadReceipt={(inv) => handleDownloadInvoicePdf(inv, true)}
             onOpenEmail={(inv) =>
-              setEmailModal({ open: true, kind: 'invoice', doc: inv, asReceipt: false })
+              setEmailModal({
+                open: true,
+                kind: 'invoice',
+                doc: inv,
+                mode: 'default',
+                asReceipt: false,
+              })
             }
             onOpenEmailReceipt={(inv) =>
-              setEmailModal({ open: true, kind: 'invoice', doc: inv, asReceipt: true })
+              setEmailModal({
+                open: true,
+                kind: 'invoice',
+                doc: inv,
+                mode: 'receipt',
+                asReceipt: true,
+              })
+            }
+            onOpenReminder={(inv) =>
+              setEmailModal({
+                open: true,
+                kind: 'invoice',
+                doc: inv,
+                mode: 'reminder',
+                asReceipt: false,
+              })
             }
             onOpenShare={(inv) =>
               setShareModal({ open: true, kind: 'invoice', doc: inv })
@@ -1605,7 +1725,13 @@ export default function App() {
             onOpenQuote={(q) => setScreen({ type: 'quote-detail', quoteId: q.id })}
             onDownloadPdf={handleDownloadQuotePdf}
             onOpenEmail={(q) =>
-              setEmailModal({ open: true, kind: 'quote', doc: q })
+              setEmailModal({
+                open: true,
+                kind: 'quote',
+                doc: q,
+                mode: 'default',
+                asReceipt: false,
+              })
             }
             onOpenUpgrade={openUpgrade}
           />
@@ -1614,14 +1740,21 @@ export default function App() {
             invoices={data.invoices}
             currency={data.business.currency}
             onCreateInvoice={() => handleStartNewInvoice()}
+            onGenerateNextRecurring={handleGenerateNextRecurringInvoice}
             onExportCsv={handleExportInvoicesCsv}
             onOpenInvoice={(inv) =>
               setScreen({ type: 'invoice-detail', invoiceId: inv.id })
             }
             onTogglePaid={handleToggleInvoicePaid}
-            onDownloadPdf={handleDownloadInvoicePdf}
+            onDownloadPdf={(inv) => handleDownloadInvoicePdf(inv, false)}
             onOpenEmail={(inv) =>
-              setEmailModal({ open: true, kind: 'invoice', doc: inv })
+              setEmailModal({
+                open: true,
+                kind: 'invoice',
+                doc: inv,
+                mode: 'default',
+                asReceipt: false,
+              })
             }
             onGoToQuotes={() => handleSelectTab('quotes')}
           />
@@ -1709,11 +1842,18 @@ export default function App() {
         isOpen={emailModal.open}
         kind={emailModal.kind}
         doc={emailModal.doc}
+        mode={emailModal.mode}
         asReceipt={emailModal.asReceipt}
         business={data.business}
         isPro={data.isPro}
         onClose={() =>
-          setEmailModal({ open: false, kind: 'quote', doc: null, asReceipt: false })
+          setEmailModal({
+            open: false,
+            kind: 'quote',
+            doc: null,
+            mode: 'default',
+            asReceipt: false,
+          })
         }
         onSent={handleEmailSent}
         onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
