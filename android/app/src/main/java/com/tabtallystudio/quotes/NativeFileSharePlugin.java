@@ -27,8 +27,10 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.auth.api.identity.AuthorizationClient;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.ClearTokenRequest;
 import com.google.android.gms.auth.api.identity.Identity;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.common.api.CommonStatusCodes;
@@ -331,50 +333,82 @@ public class NativeFileSharePlugin extends Plugin {
             return;
         }
 
+        String staleToken = call.getString("clearToken", "");
+        boolean silentOnly = Boolean.TRUE.equals(call.getBoolean("silentOnly", false));
+
         activity.runOnUiThread(() -> {
             try {
-                AuthorizationRequest authorizationRequest = AuthorizationRequest.builder()
-                    .setRequestedScopes(Collections.singletonList(new Scope(DRIVE_APPDATA_SCOPE)))
-                    .build();
-
-                Identity.getAuthorizationClient(activity)
-                    .authorize(authorizationRequest)
-                    .addOnSuccessListener(activity, authorizationResult -> {
-                        if (authorizationResult.hasResolution()) {
-                            PendingIntent pendingIntent = authorizationResult.getPendingIntent();
-                            if (pendingIntent == null) {
-                                call.reject("Google Sign-In consent screen could not be opened.");
-                                return;
-                            }
-                            if (pendingAuthCall != null) {
-                                pendingAuthCall.reject("Superseded by a new Google Sign-In request.");
-                            }
-                            pendingAuthCall = call;
-                            try {
-                                IntentSenderRequest intentSenderRequest =
-                                    new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build();
-                                googleAuthLauncher.launch(intentSenderRequest);
-                            } catch (Exception e) {
-                                pendingAuthCall = null;
-                                call.reject("Could not launch Google Sign-In screen: " + e.getMessage(), e);
-                            }
-                        } else {
-                            String accessToken = authorizationResult.getAccessToken();
-                            if (accessToken == null || accessToken.isEmpty()) {
-                                call.reject("Google Sign-In did not return an access token.");
-                                return;
-                            }
-                            JSObject ret = new JSObject();
-                            ret.put("accessToken", accessToken);
-                            ret.put("expiresIn", 3500);
-                            call.resolve(ret);
-                        }
-                    })
-                    .addOnFailureListener(activity, e -> call.reject(formatGoogleAuthError(e), e));
+                AuthorizationClient authClient = Identity.getAuthorizationClient(activity);
+                if (staleToken != null && !staleToken.trim().isEmpty()) {
+                    ClearTokenRequest clearRequest = ClearTokenRequest.builder()
+                        .setToken(staleToken.trim())
+                        .build();
+                    authClient
+                        .clearToken(clearRequest)
+                        .addOnCompleteListener(activity, task ->
+                            runGoogleDriveAuthorize(activity, authClient, call, silentOnly)
+                        );
+                } else {
+                    runGoogleDriveAuthorize(activity, authClient, call, silentOnly);
+                }
             } catch (Exception e) {
                 call.reject("Could not start Google Sign-In: " + e.getMessage(), e);
             }
         });
+    }
+
+    private void runGoogleDriveAuthorize(
+        Activity activity,
+        AuthorizationClient authClient,
+        PluginCall call,
+        boolean silentOnly
+    ) {
+        try {
+            AuthorizationRequest authorizationRequest = AuthorizationRequest.builder()
+                .setRequestedScopes(Collections.singletonList(new Scope(DRIVE_APPDATA_SCOPE)))
+                .build();
+
+            authClient
+                .authorize(authorizationRequest)
+                .addOnSuccessListener(activity, authorizationResult -> {
+                    if (authorizationResult.hasResolution()) {
+                        if (silentOnly) {
+                            call.reject("GOOGLE_REAUTH_REQUIRED");
+                            return;
+                        }
+                        PendingIntent pendingIntent = authorizationResult.getPendingIntent();
+                        if (pendingIntent == null) {
+                            call.reject("Google Sign-In consent screen could not be opened.");
+                            return;
+                        }
+                        if (pendingAuthCall != null) {
+                            pendingAuthCall.reject("Superseded by a new Google Sign-In request.");
+                        }
+                        pendingAuthCall = call;
+                        try {
+                            IntentSenderRequest intentSenderRequest =
+                                new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build();
+                            googleAuthLauncher.launch(intentSenderRequest);
+                        } catch (Exception e) {
+                            pendingAuthCall = null;
+                            call.reject("Could not launch Google Sign-In screen: " + e.getMessage(), e);
+                        }
+                    } else {
+                        String accessToken = authorizationResult.getAccessToken();
+                        if (accessToken == null || accessToken.isEmpty()) {
+                            call.reject("Google Sign-In did not return an access token.");
+                            return;
+                        }
+                        JSObject ret = new JSObject();
+                        ret.put("accessToken", accessToken);
+                        ret.put("expiresIn", 3500);
+                        call.resolve(ret);
+                    }
+                })
+                .addOnFailureListener(activity, e -> call.reject(formatGoogleAuthError(e), e));
+        } catch (Exception e) {
+            call.reject("Could not start Google Sign-In: " + e.getMessage(), e);
+        }
     }
 
     private void handleGoogleAuthActivityResult(ActivityResult result) {

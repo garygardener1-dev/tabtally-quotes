@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  RefreshCw,
   Settings,
   Users,
 } from 'lucide-react';
@@ -77,6 +78,13 @@ export function Header({
         icon: <CloudCheck className="h-4 w-4 text-emerald-600" />,
         title: 'Google Drive Backup Connected & Synced',
         ring: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      };
+    }
+    if (cloudStatus === 'needs_refresh') {
+      return {
+        icon: <RefreshCw className="h-4 w-4 text-blue-600" />,
+        title: 'Google Drive linked — tap to refresh & sync now',
+        ring: 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100',
       };
     }
     if (cloudStatus === 'error') {
@@ -186,6 +194,8 @@ export function Header({
                 ? 'Offline'
                 : cloudStatus === 'connected'
                 ? 'Backed Up'
+                : cloudStatus === 'needs_refresh'
+                ? 'Tap to Sync'
                 : cloudStatus === 'syncing'
                 ? 'Syncing'
                 : 'Backup'}

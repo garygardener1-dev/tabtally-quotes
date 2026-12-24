@@ -203,6 +203,7 @@ export interface GoogleDriveSettings {
   customClientId: string;
   autoSync: boolean;
   isLinked?: boolean;
+  accountEmail?: string | null;
   lastBackedUpAt: string | null;
   lastBackupSizeKb: number | null;
 }
@@ -243,6 +244,7 @@ export interface BackupPayload {
 export type CloudStatus =
   | 'disconnected'
   | 'connected'
+  | 'needs_refresh'
   | 'syncing'
   | 'error'
   | 'offline';

@@ -69,6 +69,7 @@ interface SettingsViewProps {
   cloudStatus: CloudStatus;
   cloudError: string | null;
   isDriveConnected: boolean;
+  isDriveLinked: boolean;
   isOnline: boolean;
   backupSizeKb: number;
   activeSection?: SettingsSectionTab;
@@ -77,6 +78,7 @@ interface SettingsViewProps {
   onUpdateServiceCatalog: (catalog: ServicePreset[]) => void;
   onUpdateGoogleDrive: (patch: Partial<GoogleDriveSettings>) => void;
   onConnectDrive: () => Promise<void>;
+  onSwitchDriveAccount: () => Promise<void>;
   onDisconnectDrive: () => void;
   onBackupNow: () => Promise<void>;
   onRestoreFromDrive: () => Promise<void>;
@@ -100,6 +102,7 @@ export function SettingsView({
   cloudStatus,
   cloudError,
   isDriveConnected,
+  isDriveLinked,
   isOnline,
   backupSizeKb,
   activeSection,
@@ -108,6 +111,7 @@ export function SettingsView({
   onUpdateServiceCatalog,
   onUpdateGoogleDrive,
   onConnectDrive,
+  onSwitchDriveAccount,
   onDisconnectDrive,
   onBackupNow,
   onRestoreFromDrive,
@@ -1308,8 +1312,12 @@ export function SettingsView({
                 className={`rounded-full px-2.5 py-1 text-xs font-bold ${
                   !isOnline
                     ? 'bg-slate-100 text-slate-600'
+                    : cloudStatus === 'syncing'
+                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
                     : isDriveConnected
                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : isDriveLinked
+                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
                     : 'bg-slate-100 text-slate-600'
                 }`}
               >
@@ -1319,6 +1327,8 @@ export function SettingsView({
                   ? 'Syncing…'
                   : isDriveConnected
                   ? 'Connected'
+                  : isDriveLinked
+                  ? 'Linked • Tap to Sync'
                   : 'Not Connected'}
               </span>
             </div>
@@ -1338,16 +1348,31 @@ export function SettingsView({
               </div>
               <div>
                 <span className="block font-semibold uppercase tracking-wider text-[10px] text-slate-400">
-                  Backup Payload Size
+                  {googleDrive.accountEmail ? 'Linked Account' : 'Backup Payload Size'}
                 </span>
-                <span className="mt-0.5 block font-mono font-semibold text-slate-800">
-                  {backupSizeKb} KB{' '}
-                  <span className="font-sans font-normal text-emerald-700">
-                    (&lt; 200KB target)
+                {googleDrive.accountEmail ? (
+                  <span
+                    className="mt-0.5 block font-semibold text-slate-800 truncate"
+                    title={googleDrive.accountEmail}
+                  >
+                    {googleDrive.accountEmail}
                   </span>
-                </span>
+                ) : (
+                  <span className="mt-0.5 block font-mono font-semibold text-slate-800">
+                    {backupSizeKb} KB{' '}
+                    <span className="font-sans font-normal text-emerald-700">
+                      (&lt; 200KB target)
+                    </span>
+                  </span>
+                )}
               </div>
             </div>
+
+            {isDriveLinked && !isDriveConnected && isOnline && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs text-blue-900 leading-relaxed">
+                <strong>Still linked!</strong> For security, web browsers pause Google Drive tokens after 1 hour. Tap <strong>Refresh &amp; Sync Now</strong> (or the blue cloud icon at the top) to sync in 1 tap. The Android app refreshes automatically in the background.
+              </div>
+            )}
 
             {cloudError && (
               <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
@@ -1360,7 +1385,7 @@ export function SettingsView({
             <div className="space-y-2">
               <p className="text-[11px] text-slate-500 leading-relaxed">
                 Uses private app-only storage (<code className="font-mono text-slate-700">drive.appdata</code>) to sync{' '}
-                <code className="font-mono text-slate-700">tabtally-quotes-backup.json</code> — TabTally cannot see any of your other Google Drive files.
+                <code className="font-mono text-slate-700">tabtally-quotes-backup.json</code> ({backupSizeKb} KB) — TabTally cannot see any of your other Google Drive files.
               </p>
 
               <details className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs">
@@ -1418,7 +1443,7 @@ export function SettingsView({
 
             {/* Google Drive Action Buttons */}
             <div className="space-y-2.5">
-              {!isDriveConnected ? (
+              {!isDriveConnected && !isDriveLinked ? (
                 <button
                   type="button"
                   id="connect-google-drive-btn"
@@ -1451,7 +1476,7 @@ export function SettingsView({
                     ) : (
                       <CloudUpload className="h-4 w-4" />
                     )}
-                    Sync Now (2-Way)
+                    {isDriveConnected ? 'Sync Now (2-Way)' : 'Refresh & Sync Now'}
                   </button>
 
                   <button
@@ -1473,15 +1498,25 @@ export function SettingsView({
                 </div>
               )}
 
-              {isDriveConnected && (
-                <button
-                  type="button"
-                  onClick={onDisconnectDrive}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Disconnect Google Drive Session
-                </button>
+              {(isDriveConnected || isDriveLinked) && (
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDriveAction('connect', onSwitchDriveAccount)}
+                    disabled={driveActionLoading !== null || !isOnline}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors"
+                  >
+                    Switch Google Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDisconnectDrive}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Disconnect Google Drive
+                  </button>
+                </div>
               )}
 
               {!effectiveClientId && (

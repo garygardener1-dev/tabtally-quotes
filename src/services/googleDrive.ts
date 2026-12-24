@@ -15,6 +15,7 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
+            hint?: string;
             callback: (response: {
               access_token?: string;
               expires_in?: number;
@@ -23,7 +24,10 @@ declare global {
             }) => void;
             error_callback?: (error: { type?: string; message?: string }) => void;
           }) => {
-            requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+            requestAccessToken: (overrideConfig?: {
+              prompt?: string;
+              hint?: string;
+            }) => void;
           };
           revoke: (accessToken: string, done?: () => void) => void;
         };
@@ -97,13 +101,20 @@ export function isGisLoaded(): boolean {
   return Boolean(window.google?.accounts?.oauth2?.initTokenClient);
 }
 
+export interface GoogleDriveTokenOptions {
+  hint?: string | null;
+  clearToken?: string | null;
+  silentOnly?: boolean;
+}
+
 /**
  * Prompts the user via native Android Play Services AuthorizationClient (on Android APK)
  * or Google Identity Services (on Web/PWA) to authorize the Drive AppData scope.
  */
 export function requestGoogleDriveToken(
   clientId: string,
-  promptMode: '' | 'consent' | 'select_account' = ''
+  promptMode: '' | 'consent' | 'select_account' = '',
+  options?: GoogleDriveTokenOptions
 ): Promise<DriveSession> {
   return new Promise((resolve, reject) => {
     if (!navigator.onLine) {
@@ -112,7 +123,10 @@ export function requestGoogleDriveToken(
     }
 
     if (isNativeAndroid()) {
-      authorizeNativeGoogleDrive()
+      authorizeNativeGoogleDrive({
+        clearToken: options?.clearToken || undefined,
+        silentOnly: Boolean(options?.silentOnly),
+      })
         .then((result) => {
           if (!result?.accessToken) {
             reject(new Error('Google Sign-In did not return an access token.'));
@@ -153,9 +167,15 @@ export function requestGoogleDriveToken(
     }
 
     try {
+      const cleanHint =
+        promptMode === 'select_account'
+          ? undefined
+          : options?.hint?.trim() || undefined;
+
       const tokenClient = window.google!.accounts!.oauth2!.initTokenClient({
         client_id: clientId.trim(),
         scope: DRIVE_APPDATA_SCOPE,
+        ...(cleanHint ? { hint: cleanHint } : {}),
         callback: (response) => {
           if (response.error) {
             reject(
@@ -187,7 +207,10 @@ export function requestGoogleDriveToken(
         },
       });
 
-      tokenClient.requestAccessToken({ prompt: promptMode });
+      tokenClient.requestAccessToken({
+        prompt: promptMode,
+        ...(cleanHint ? { hint: cleanHint } : {}),
+      });
     } catch (err) {
       reject(
         err instanceof Error
@@ -196,6 +219,32 @@ export function requestGoogleDriveToken(
       );
     }
   });
+}
+
+/**
+ * Best-effort lookup of the linked Google account's email using the existing drive.appdata token.
+ * Used to display the linked account and pass `hint` on Web reconnects so Google skips the account picker.
+ */
+export async function fetchDriveUserEmail(accessToken: string): Promise<string | null> {
+  try {
+    const response = await fetch(
+      'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as {
+      user?: { emailAddress?: string };
+    };
+    const email = body?.user?.emailAddress?.trim();
+    return email || null;
+  } catch {
+    return null;
+  }
 }
 
 export function revokeGoogleDriveToken(accessToken: string | null): void {

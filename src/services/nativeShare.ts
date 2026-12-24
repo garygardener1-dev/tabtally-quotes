@@ -30,7 +30,10 @@ interface NativeFileSharePlugin {
     mimeType?: string;
   }): Promise<void>;
   shareText(options: { text: string; title?: string }): Promise<void>;
-  authorizeGoogleDrive(): Promise<NativeGoogleAuthResult>;
+  authorizeGoogleDrive(options?: {
+    clearToken?: string;
+    silentOnly?: boolean;
+  }): Promise<NativeGoogleAuthResult>;
 }
 
 const NativeFileShare = registerPlugin<NativeFileSharePlugin>('NativeFileShare');
@@ -72,6 +75,9 @@ export async function shareNativeText(options: {
   await NativeFileShare.shareText(options);
 }
 
-export async function authorizeNativeGoogleDrive(): Promise<NativeGoogleAuthResult> {
-  return NativeFileShare.authorizeGoogleDrive();
+export async function authorizeNativeGoogleDrive(options?: {
+  clearToken?: string;
+  silentOnly?: boolean;
+}): Promise<NativeGoogleAuthResult> {
+  return NativeFileShare.authorizeGoogleDrive(options || {});
 }

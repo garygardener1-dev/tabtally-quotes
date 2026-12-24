@@ -37,6 +37,7 @@ import {
 import {
   clearSavedDriveSession,
   downloadDriveBackup,
+  fetchDriveUserEmail,
   getEffectiveGoogleClientId,
   loadSavedDriveSession,
   requestGoogleDriveToken,
@@ -151,6 +152,8 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>(() => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
     if (loadSavedDriveSession()) return 'connected';
+    if (isNativeAndroid() && data.googleDrive.isLinked) return 'connected';
+    if (data.googleDrive.isLinked) return 'needs_refresh';
     return 'disconnected';
   });
   const [cloudError, setCloudError] = useState<string | null>(null);
@@ -229,7 +232,8 @@ export default function App() {
       merged: ReturnType<typeof buildBackupPayload>,
       modifiedTime: string,
       sizeKb: number,
-      markLinked = false
+      markLinked = false,
+      accountEmail?: string | null
     ) => {
       setData((prev) => {
         const reconciled = mergeBackups(buildBackupPayload(prev), merged).merged;
@@ -248,6 +252,7 @@ export default function App() {
           googleDrive: {
             ...prev.googleDrive,
             ...(markLinked ? { isLinked: true } : {}),
+            ...(accountEmail ? { accountEmail } : {}),
             lastBackedUpAt: modifiedTime,
             lastBackupSizeKb: sizeKb,
           },
@@ -258,7 +263,12 @@ export default function App() {
   );
 
   const ensureValidDriveToken = useCallback(
-    async (options?: { allowInteractive?: boolean; forceRefresh?: boolean }): Promise<string> => {
+    async (options?: {
+      allowInteractive?: boolean;
+      forceRefresh?: boolean;
+      promptMode?: '' | 'consent' | 'select_account';
+      staleToken?: string | null;
+    }): Promise<string> => {
       const current = driveSessionRef.current;
       if (!options?.forceRefresh && current && current.expiresAt > Date.now()) {
         return current.accessToken;
@@ -267,10 +277,25 @@ export default function App() {
       const clientId = getEffectiveGoogleClientId(
         dataRef.current.googleDrive.customClientId
       );
+      const hint = dataRef.current.googleDrive.accountEmail || undefined;
 
       // On Android APK, Play Services AuthorizationClient silently refreshes the token with zero popup once granted.
-      if (isNativeAndroid() || options?.allowInteractive) {
-        const refreshed = await requestGoogleDriveToken(clientId, '');
+      if (isNativeAndroid()) {
+        const refreshed = await requestGoogleDriveToken(clientId, '', {
+          clearToken:
+            options?.staleToken || (options?.forceRefresh ? current?.accessToken : null),
+          silentOnly: !options?.allowInteractive,
+        });
+        setDriveSession(refreshed);
+        return refreshed.accessToken;
+      }
+
+      if (options?.allowInteractive) {
+        const refreshed = await requestGoogleDriveToken(
+          clientId,
+          options?.promptMode ?? '',
+          { hint }
+        );
         setDriveSession(refreshed);
         return refreshed.accessToken;
       }
@@ -311,12 +336,13 @@ export default function App() {
           if (
             err instanceof Error &&
             err.message === 'GOOGLE_TOKEN_EXPIRED' &&
-            isNativeAndroid()
+            (isNativeAndroid() || options.allowInteractive)
           ) {
-            // Silently refresh expired Android token once and retry
+            // Evict stale token (especially on Android Play Services cache) and retry once
             token = await ensureValidDriveToken({
-              allowInteractive: false,
+              allowInteractive: options.allowInteractive,
               forceRefresh: true,
+              staleToken: token,
             });
             result = await smartSyncWithDrive(
               token,
@@ -327,11 +353,18 @@ export default function App() {
           }
         }
 
+        // Best-effort lookup of the linked Google email so we can display it and pass `hint` on Web reconnects
+        let accountEmail = dataRef.current.googleDrive.accountEmail || null;
+        if (!accountEmail) {
+          accountEmail = await fetchDriveUserEmail(token);
+        }
+
         applyMergedDrivePayload(
           result.mergedPayload,
           result.modifiedTime,
           result.sizeKb,
-          options.markLinked
+          options.markLinked,
+          accountEmail
         );
         setCloudStatus('connected');
         lastForegroundSyncRef.current = Date.now();
@@ -361,6 +394,36 @@ export default function App() {
     [applyMergedDrivePayload, ensureValidDriveToken]
   );
 
+  // Gracefully transition status when the 1-hour Web access token expires instead of suddenly erroring
+  useEffect(() => {
+    if (!driveSession) return;
+    const msUntilExpiry = driveSession.expiresAt - Date.now();
+
+    const handleExpired = () => {
+      setDriveSession(null);
+      if (!navigator.onLine) {
+        setCloudStatus('offline');
+        return;
+      }
+      if (isNativeAndroid() && dataRef.current.googleDrive.isLinked) {
+        // Android refreshes silently via Play Services on the next sync
+        setCloudStatus('connected');
+      } else if (dataRef.current.googleDrive.isLinked) {
+        setCloudStatus('needs_refresh');
+      } else {
+        setCloudStatus('disconnected');
+      }
+    };
+
+    if (msUntilExpiry <= 0) {
+      handleExpired();
+      return;
+    }
+
+    const timer = window.setTimeout(handleExpired, msUntilExpiry + 500);
+    return () => window.clearTimeout(timer);
+  }, [driveSession, setDriveSession]);
+
   // Auto-sync on app startup & whenever returning to foreground (keeps Phone <-> Desktop in sync seamlessly)
   useEffect(() => {
     const triggerBackgroundSync = () => {
@@ -372,6 +435,9 @@ export default function App() {
         driveSessionRef.current && driveSessionRef.current.expiresAt > Date.now()
       );
       if (!hasValidSession && !isNativeAndroid()) {
+        setCloudStatus((prev) =>
+          prev === 'syncing' ? prev : 'needs_refresh'
+        );
         return;
       }
       if (Date.now() - lastForegroundSyncRef.current < 8000) {
@@ -379,9 +445,16 @@ export default function App() {
       }
 
       runSmartDriveSync({ allowInteractive: false }).catch((err) => {
-        if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          msg === 'GOOGLE_TOKEN_EXPIRED' ||
+          msg === 'GOOGLE_REAUTH_REQUIRED'
+        ) {
           setDriveSession(null);
-          setCloudStatus('disconnected');
+          setCloudStatus(
+            dataRef.current.googleDrive.isLinked ? 'needs_refresh' : 'disconnected'
+          );
+          setCloudError(null);
         }
       });
     };
@@ -417,8 +490,17 @@ export default function App() {
       const linkedAndroid = Boolean(
         isNativeAndroid() && dataRef.current.googleDrive.isLinked
       );
+      const linkedWeb = Boolean(
+        !isNativeAndroid() && dataRef.current.googleDrive.isLinked
+      );
       setCloudStatus((prev) =>
-        prev === 'offline' ? (hasSession || linkedAndroid ? 'connected' : 'disconnected') : prev
+        prev === 'offline'
+          ? hasSession || linkedAndroid
+            ? 'connected'
+            : linkedWeb
+            ? 'needs_refresh'
+            : 'disconnected'
+          : prev
       );
       if (
         dataRef.current.isPro &&
@@ -475,9 +557,10 @@ export default function App() {
     [data.invoices]
   );
 
+  const isDriveLinked = Boolean(data.googleDrive.isLinked);
   const isDriveConnected = Boolean(
     (driveSession && driveSession.expiresAt > Date.now()) ||
-      (isNativeAndroid() && data.googleDrive.isLinked)
+      (isNativeAndroid() && isDriveLinked)
   );
 
   // Silent Auto-Backup trigger for Google Drive
@@ -498,6 +581,9 @@ export default function App() {
         isNativeAndroid() && nextData.googleDrive.isLinked
       );
       if (!hasValidSession && !canSilentAndroid) {
+        if (nextData.googleDrive.isLinked) {
+          setCloudStatus('needs_refresh');
+        }
         return;
       }
 
@@ -509,14 +595,20 @@ export default function App() {
         try {
           await runSmartDriveSync({ allowInteractive: false });
         } catch (err) {
-          if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+          const msg = err instanceof Error ? err.message : '';
+          if (
+            msg === 'GOOGLE_TOKEN_EXPIRED' ||
+            msg === 'GOOGLE_REAUTH_REQUIRED'
+          ) {
             setDriveSession(null);
-            setCloudStatus('error');
-            setCloudError('Google session expired. Tap Sync Now in Settings to reconnect.');
+            setCloudStatus(
+              dataRef.current.googleDrive.isLinked ? 'needs_refresh' : 'disconnected'
+            );
+            setCloudError(null);
           } else {
             setCloudStatus('error');
             setCloudError(
-              err instanceof Error ? err.message : 'Auto-sync with Google Drive failed.'
+              msg || 'Auto-sync with Google Drive failed.'
             );
           }
         }
@@ -1405,13 +1497,29 @@ export default function App() {
   };
 
   // Google Drive Cloud Backup Actions
-  const handleConnectDrive = async () => {
+  const handleConnectDrive = async (switchAccount = false) => {
     const clientId = getEffectiveGoogleClientId(data.googleDrive.customClientId);
     setCloudError(null);
     setCloudStatus('syncing');
     try {
-      const session = await requestGoogleDriveToken(clientId, 'consent');
+      const session = await requestGoogleDriveToken(
+        clientId,
+        switchAccount ? 'select_account' : '',
+        {
+          hint: switchAccount ? undefined : data.googleDrive.accountEmail || undefined,
+        }
+      );
       setDriveSession(session);
+
+      if (switchAccount) {
+        setData((prev) => ({
+          ...prev,
+          googleDrive: {
+            ...prev.googleDrive,
+            accountEmail: null,
+          },
+        }));
+      }
 
       // Immediately perform a safe 2-way smart merge sync upon connecting
       const result = await runSmartDriveSync({
@@ -1428,9 +1536,20 @@ export default function App() {
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to connect Google Drive.';
-      setCloudStatus('error');
-      setCloudError(msg);
-      notify('error', 'Google Drive Sign-In', msg);
+      const wasCancelled =
+        msg.toLowerCase().includes('cancelled') || msg.toLowerCase().includes('popup was closed');
+      if (wasCancelled && dataRef.current.googleDrive.isLinked) {
+        setCloudStatus(
+          driveSessionRef.current && driveSessionRef.current.expiresAt > Date.now()
+            ? 'connected'
+            : 'needs_refresh'
+        );
+        setCloudError(null);
+      } else {
+        setCloudStatus(dataRef.current.googleDrive.isLinked ? 'needs_refresh' : 'error');
+        setCloudError(msg);
+        notify('error', 'Google Drive Sign-In', msg);
+      }
     }
   };
 
@@ -1443,6 +1562,7 @@ export default function App() {
       googleDrive: {
         ...prev.googleDrive,
         isLinked: false,
+        accountEmail: null,
       },
     }));
     setCloudStatus('disconnected');
@@ -1466,16 +1586,25 @@ export default function App() {
           : 'Sync is already running and will finish momentarily.'
       );
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED'
-          ? 'Google Drive session expired. Please reconnect to sync.'
-          : err instanceof Error
-          ? err.message
-          : 'Google Drive sync failed.';
-      if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
-        setDriveSession(null);
+      const rawMsg = err instanceof Error ? err.message : 'Google Drive sync failed.';
+      const wasCancelled =
+        rawMsg.toLowerCase().includes('cancelled') ||
+        rawMsg.toLowerCase().includes('popup was closed');
+      if (wasCancelled) {
+        setCloudStatus(dataRef.current.googleDrive.isLinked ? 'needs_refresh' : 'disconnected');
+        setCloudError(null);
+        return;
       }
-      setCloudStatus('error');
+      const msg =
+        rawMsg === 'GOOGLE_TOKEN_EXPIRED' || rawMsg === 'GOOGLE_REAUTH_REQUIRED'
+          ? 'Google Drive session expired. Tap Refresh & Sync to reconnect.'
+          : rawMsg;
+      if (rawMsg === 'GOOGLE_TOKEN_EXPIRED' || rawMsg === 'GOOGLE_REAUTH_REQUIRED') {
+        setDriveSession(null);
+        setCloudStatus(dataRef.current.googleDrive.isLinked ? 'needs_refresh' : 'error');
+      } else {
+        setCloudStatus('error');
+      }
       setCloudError(msg);
       notify('error', 'Sync Failed', msg);
     }
@@ -1485,8 +1614,23 @@ export default function App() {
     setCloudStatus('syncing');
     setCloudError(null);
     try {
-      const token = await ensureValidDriveToken({ allowInteractive: true });
-      const { payload, modifiedTime } = await downloadDriveBackup(token);
+      let token = await ensureValidDriveToken({ allowInteractive: true });
+      let downloaded;
+      try {
+        downloaded = await downloadDriveBackup(token);
+      } catch (err) {
+        if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+          token = await ensureValidDriveToken({
+            allowInteractive: true,
+            forceRefresh: true,
+            staleToken: token,
+          });
+          downloaded = await downloadDriveBackup(token);
+        } else {
+          throw err;
+        }
+      }
+      const { payload, modifiedTime } = downloaded;
 
       const confirmed = window.confirm(
         `Restore backup from ${new Date(modifiedTime).toLocaleString()}?\n\n` +
@@ -1511,6 +1655,7 @@ export default function App() {
         nextInvoiceSeq: payload.nextInvoiceSeq,
         googleDrive: {
           ...prev.googleDrive,
+          isLinked: true,
           lastBackedUpAt: modifiedTime,
         },
       }));
@@ -1522,16 +1667,17 @@ export default function App() {
         `Loaded ${payload.quotes.length} quotes/estimates, ${payload.invoices.length} invoices, and ${payload.clients.length} clients.`
       );
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : 'Restore from Google Drive failed.';
       const msg =
-        err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED'
-          ? 'Google Drive session expired. Please reconnect and try again.'
-          : err instanceof Error
-          ? err.message
-          : 'Restore from Google Drive failed.';
-      if (err instanceof Error && err.message === 'GOOGLE_TOKEN_EXPIRED') {
+        rawMsg === 'GOOGLE_TOKEN_EXPIRED' || rawMsg === 'GOOGLE_REAUTH_REQUIRED'
+          ? 'Google Drive session expired. Tap Refresh & Sync and try again.'
+          : rawMsg;
+      if (rawMsg === 'GOOGLE_TOKEN_EXPIRED' || rawMsg === 'GOOGLE_REAUTH_REQUIRED') {
         setDriveSession(null);
+        setCloudStatus(dataRef.current.googleDrive.isLinked ? 'needs_refresh' : 'error');
+      } else {
+        setCloudStatus('error');
       }
-      setCloudStatus('error');
       setCloudError(msg);
       notify('error', 'Restore Failed', msg);
     }
@@ -1636,6 +1782,10 @@ export default function App() {
   const handleClickHeaderCloud = () => {
     if (!data.isPro) {
       openUpgrade('Google Drive Cloud Backup & Auto-Sync is available in TabTally Pro.');
+      return;
+    }
+    if (isOnline && isDriveLinked && cloudStatus === 'needs_refresh') {
+      void handleBackupNow();
       return;
     }
     setSettingsSection('sync');
@@ -1914,6 +2064,7 @@ export default function App() {
             cloudStatus={isOnline ? cloudStatus : 'offline'}
             cloudError={cloudError}
             isDriveConnected={isDriveConnected}
+            isDriveLinked={isDriveLinked}
             isOnline={isOnline}
             backupSizeKb={backupSizeKb}
             activeSection={settingsSection}
@@ -1921,7 +2072,8 @@ export default function App() {
             onUpdateBusiness={handleUpdateBusiness}
             onUpdateServiceCatalog={handleUpdateServiceCatalog}
             onUpdateGoogleDrive={handleUpdateGoogleDrive}
-            onConnectDrive={handleConnectDrive}
+            onConnectDrive={() => handleConnectDrive(false)}
+            onSwitchDriveAccount={() => handleConnectDrive(true)}
             onDisconnectDrive={handleDisconnectDrive}
             onBackupNow={handleBackupNow}
             onRestoreFromDrive={handleRestoreFromDrive}

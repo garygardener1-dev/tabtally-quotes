@@ -190,6 +190,11 @@ export function loadAppData(): AppData {
         customClientId: parsed.googleDrive?.customClientId || '',
         autoSync: parsed.googleDrive?.autoSync ?? true,
         isLinked: Boolean(parsed.googleDrive?.isLinked),
+        accountEmail:
+          typeof parsed.googleDrive?.accountEmail === 'string' &&
+          parsed.googleDrive.accountEmail.trim()
+            ? parsed.googleDrive.accountEmail.trim()
+            : null,
         lastBackedUpAt: parsed.googleDrive?.lastBackedUpAt || null,
         lastBackupSizeKb: parsed.googleDrive?.lastBackupSizeKb ?? null,
       },
