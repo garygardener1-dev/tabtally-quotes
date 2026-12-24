@@ -1,13 +1,38 @@
-import type { AppData, BackupPayload, Invoice, Quote, ServicePreset } from '../types';
+import type {
+  AppData,
+  BackupPayload,
+  Invoice,
+  Quote,
+  SavedTermSnippet,
+  ServicePreset,
+} from '../types';
 import {
   createInitialAppData,
   DEFAULT_BUSINESS_PROFILE,
   DEFAULT_DOCUMENT_STYLE,
+  DEFAULT_TERMS_SNIPPETS,
   GENERAL_SERVICE_PRESETS,
 } from '../data/sampleData';
 import { normalizeCurrencyCode } from '../utils/calculations';
 
 export const STORAGE_KEY = 'tabtally_quotes_app_v1';
+
+function migrateSavedTerms(raw: unknown): SavedTermSnippet[] {
+  if (!Array.isArray(raw)) {
+    return DEFAULT_TERMS_SNIPPETS.map((t) => ({ ...t }));
+  }
+  return raw
+    .filter((t): t is Partial<SavedTermSnippet> => Boolean(t && typeof t === 'object'))
+    .map((t, idx) => ({
+      id: typeof t.id === 'string' && t.id ? t.id : `term_${idx + 1}`,
+      title:
+        typeof t.title === 'string' && t.title.trim()
+          ? t.title.trim()
+          : `Term #${idx + 1}`,
+      text: typeof t.text === 'string' ? t.text.trim() : '',
+    }))
+    .filter((t) => t.text.length > 0);
+}
 
 function migrateQuote(raw: Partial<Quote>): Quote {
   return {
@@ -27,6 +52,7 @@ function migrateQuote(raw: Partial<Quote>): Quote {
     photos: Array.isArray(raw.photos) ? raw.photos : [],
     taxLabel: raw.taxLabel ?? 'HST',
     taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
+    taxInclusive: Boolean(raw.taxInclusive),
     currency: normalizeCurrencyCode(raw.currency),
     discountType: raw.discountType === 'fixed' ? 'fixed' : 'percent',
     discountValue: typeof raw.discountValue === 'number' && raw.discountValue > 0 ? raw.discountValue : 0,
@@ -64,6 +90,7 @@ function migrateInvoice(raw: Partial<Invoice>): Invoice {
     photos: Array.isArray(raw.photos) ? raw.photos : [],
     taxLabel: raw.taxLabel ?? 'HST',
     taxRate: typeof raw.taxRate === 'number' ? raw.taxRate : 0,
+    taxInclusive: Boolean(raw.taxInclusive),
     currency: normalizeCurrencyCode(raw.currency),
     discountType: raw.discountType === 'fixed' ? 'fixed' : 'percent',
     discountValue: typeof raw.discountValue === 'number' && raw.discountValue > 0 ? raw.discountValue : 0,
@@ -121,6 +148,8 @@ export function loadAppData(): AppData {
       business: {
         ...DEFAULT_BUSINESS_PROFILE,
         ...(parsed.business || {}),
+        taxInclusive: Boolean(parsed.business?.taxInclusive),
+        savedTerms: migrateSavedTerms(parsed.business?.savedTerms),
         currency: normalizeCurrencyCode(parsed.business?.currency),
         docStyle: {
           ...DEFAULT_DOCUMENT_STYLE,
@@ -224,6 +253,8 @@ export function validateBackupPayload(input: unknown): BackupPayload {
     business: {
       ...DEFAULT_BUSINESS_PROFILE,
       ...biz,
+      taxInclusive: Boolean(biz.taxInclusive),
+      savedTerms: migrateSavedTerms(biz.savedTerms),
       currency: normalizeCurrencyCode(biz.currency),
       docStyle: {
         ...DEFAULT_DOCUMENT_STYLE,

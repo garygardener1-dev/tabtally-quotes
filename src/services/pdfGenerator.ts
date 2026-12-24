@@ -128,6 +128,7 @@ function buildMainLetterheadHtml({
     discountType: doc.discountType,
     discountValue: doc.discountValue,
     amountPaid: !isQuote && !isPaidInvoice ? (doc as Invoice).amountPaid : 0,
+    taxInclusive: doc.taxInclusive,
   });
   const currencyOpt = getCurrencyOption(doc.currency);
   const dateLabel = isQuote ? t.validUntil : t.dueDate;
@@ -546,7 +547,11 @@ function buildMainLetterheadHtml({
                 : ''
             }
             <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; margin-bottom: 12px;">
-              <span>${escapeHtml(doc.taxLabel || 'Tax')} (${doc.taxRate}%)</span>
+              <span>${escapeHtml(
+                totals.taxInclusive
+                  ? t.includesTax(doc.taxLabel || 'Tax', doc.taxRate)
+                  : `${doc.taxLabel || 'Tax'} (${doc.taxRate}%)`
+              )}</span>
               <span style="font-family: 'JetBrains Mono', monospace; color: #0f172a; font-weight: 600;">${escapeHtml(
                 formatMoney(totals.taxAmount, doc.currency)
               )}</span>
@@ -956,18 +961,13 @@ async function renderHtmlElementToCanvas(
   }
 }
 
-/**
- * Renders the document letterhead plus dedicated 2x2 Photo Appendix pages (never splitting photos across pages).
- */
-export async function generatePdfArtifact(
-  options: PdfDocOptions
-): Promise<GeneratedPdfArtifact> {
-  const { includePhotos = true, asReceipt = false } = options;
-  const isReceipt = options.kind === 'invoice' && Boolean(asReceipt);
-  const photos =
-    includePhotos && Array.isArray(options.doc.photos) ? options.doc.photos : [];
-
-  // Resolve payment details & offline QR code for unpaid Invoices (never on Paid Receipts)
+async function resolvePaymentAndQr(
+  options: PdfDocOptions,
+  isReceipt: boolean
+): Promise<{
+  payment: ResolvedInvoicePayment | null;
+  paymentQrDataUrl: string | null;
+}> {
   let payment: ResolvedInvoicePayment | null = null;
   let paymentQrDataUrl: string | null = null;
   if (
@@ -980,6 +980,7 @@ export async function generatePdfArtifact(
       discountType: inv.discountType,
       discountValue: inv.discountValue,
       amountPaid: inv.amountPaid,
+      taxInclusive: inv.taxInclusive,
     });
     const resolved = resolveInvoicePayment(
       inv,
@@ -1005,6 +1006,31 @@ export async function generatePdfArtifact(
       }
     }
   }
+  return { payment, paymentQrDataUrl };
+}
+
+function resolveArtifactDocTitle(options: PdfDocOptions, isReceipt: boolean): string {
+  return options.kind === 'quote'
+    ? (options.doc as Quote).docType === 'Estimate'
+      ? 'Estimate'
+      : 'Quote'
+    : isReceipt
+    ? 'Receipt'
+    : 'Invoice';
+}
+
+/**
+ * Renders the document letterhead plus dedicated 2x2 Photo Appendix pages (never splitting photos across pages).
+ */
+export async function generatePdfArtifact(
+  options: PdfDocOptions
+): Promise<GeneratedPdfArtifact> {
+  const { includePhotos = true, asReceipt = false } = options;
+  const isReceipt = options.kind === 'invoice' && Boolean(asReceipt);
+  const photos =
+    includePhotos && Array.isArray(options.doc.photos) ? options.doc.photos : [];
+
+  const { payment, paymentQrDataUrl } = await resolvePaymentAndQr(options, isReceipt);
 
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import('html2canvas'),
@@ -1070,14 +1096,7 @@ export async function generatePdfArtifact(
   }
 
   // 2. Render dedicated Photo Appendix pages (max 4 photos per page -> zero split photos!)
-  const docTitle =
-    options.kind === 'quote'
-      ? (options.doc as Quote).docType === 'Estimate'
-        ? 'Estimate'
-        : 'Quote'
-      : isReceipt
-      ? 'Receipt'
-      : 'Invoice';
+  const docTitle = resolveArtifactDocTitle(options, isReceipt);
 
   if (photos.length > 0) {
     const appendixLang = normalizeDocLanguage(
@@ -1135,6 +1154,45 @@ export async function generatePdfArtifact(
 }
 
 /**
+ * Generates a crisp PNG image of the branded Quote / Estimate / Invoice / Receipt letterhead,
+ * ideal for instant WhatsApp, SMS, or MMS sharing.
+ */
+export async function generateImageArtifact(
+  options: PdfDocOptions
+): Promise<GeneratedPdfArtifact> {
+  const isReceipt = options.kind === 'invoice' && Boolean(options.asReceipt);
+  const { payment, paymentQrDataUrl } = await resolvePaymentAndQr(options, isReceipt);
+  const { default: html2canvas } = await import('html2canvas');
+
+  const mainHtml = buildMainLetterheadHtml({
+    kind: options.kind,
+    doc: options.doc,
+    business: options.business,
+    isPro: options.isPro,
+    photoCount: 0,
+    payment,
+    paymentQrDataUrl,
+    asReceipt: isReceipt,
+  });
+
+  const rendered = await renderHtmlElementToCanvas(mainHtml, html2canvas);
+  const dataUri = rendered.canvas.toDataURL('image/png');
+  const base64Data = dataUri.includes(',') ? dataUri.split(',')[1] : dataUri;
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    rendered.canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Could not encode PNG image.'))),
+      'image/png'
+    );
+  });
+
+  const docTitle = resolveArtifactDocTitle(options, isReceipt);
+  const suffix = extractNumericSuffix(options.doc.number);
+  const filename = `${docTitle}-${suffix}.png`;
+
+  return { filename, base64Data, blob, docTitle };
+}
+
+/**
  * Generates and directly downloads (web) or natively shares/saves (Android) a branded PDF file.
  */
 export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<string> {
@@ -1161,4 +1219,59 @@ export async function generateAndDownloadPdf(options: PdfDocOptions): Promise<st
   URL.revokeObjectURL(url);
 
   return artifact.filename;
+}
+
+/**
+ * Generates a PNG image of the document and shares it natively (Android / Mobile Web Share)
+ * or downloads it directly on Desktop so it can be pasted straight into WhatsApp / SMS.
+ */
+export async function generateAndShareImage(
+  options: PdfDocOptions,
+  shareText?: string
+): Promise<{ filename: string; method: 'native' | 'webshare' | 'download' }> {
+  const artifact = await generateImageArtifact(options);
+
+  const { isNativeAndroid, shareNativeFile } = await import('./nativeShare');
+  if (isNativeAndroid()) {
+    await shareNativeFile({
+      filename: artifact.filename,
+      base64Data: artifact.base64Data,
+      mimeType: 'image/png',
+      title: `${artifact.docTitle} #${options.doc.number}`,
+    });
+    return { filename: artifact.filename, method: 'native' };
+  }
+
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof File !== 'undefined'
+  ) {
+    const file = new File([artifact.blob], artifact.filename, {
+      type: 'image/png',
+    });
+    const shareData: ShareData = {
+      title: `${artifact.docTitle} #${options.doc.number}`,
+      files: [file],
+      ...(shareText ? { text: shareText } : {}),
+    };
+    if (
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare(shareData)
+    ) {
+      await navigator.share(shareData);
+      return { filename: artifact.filename, method: 'webshare' };
+    }
+  }
+
+  const url = URL.createObjectURL(artifact.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = artifact.filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  return { filename: artifact.filename, method: 'download' };
 }

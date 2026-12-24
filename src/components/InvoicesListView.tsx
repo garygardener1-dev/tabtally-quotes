@@ -81,6 +81,7 @@ export function InvoicesListView({
         discountType: inv.discountType,
         discountValue: inv.discountValue,
         amountPaid: status === 'Paid' ? undefined : inv.amountPaid,
+        taxInclusive: inv.taxInclusive,
       });
 
       if (status === 'Paid') {
@@ -340,6 +341,7 @@ export function InvoicesListView({
               discountType: invoice.discountType,
               discountValue: invoice.discountValue,
               amountPaid: isPaid ? undefined : invoice.amountPaid,
+              taxInclusive: invoice.taxInclusive,
             });
 
             return (

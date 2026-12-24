@@ -58,6 +58,7 @@ export function QuotesListView({
       const t = calculateTotals(q.items, q.taxRate, {
         discountType: q.discountType,
         discountValue: q.discountValue,
+        taxInclusive: q.taxInclusive,
       }).total;
       if (q.status !== 'Converted') {
         activeTotal += t;
@@ -293,6 +294,7 @@ export function QuotesListView({
             const totals = calculateTotals(quote.items, quote.taxRate, {
               discountType: quote.discountType,
               discountValue: quote.discountValue,
+              taxInclusive: quote.taxInclusive,
             });
             const photoCount = Array.isArray(quote.photos) ? quote.photos.length : 0;
 

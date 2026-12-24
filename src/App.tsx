@@ -13,6 +13,7 @@ import type {
   Quote,
   QuoteDocType,
   QuoteStatus,
+  SavedTermSnippet,
   ServicePreset,
   ToastItem,
 } from './types';
@@ -20,6 +21,7 @@ import {
   createSampleClients,
   createSampleInvoices,
   createSampleQuotes,
+  DEFAULT_TERMS_SNIPPETS,
   FREE_DOCUMENT_LIMIT,
 } from './data/sampleData';
 import {
@@ -44,7 +46,10 @@ import {
 } from './services/googleDrive';
 import { isNativeAndroid } from './services/nativeShare';
 import { mergeBackups, type MergeStats } from './utils/syncMerge';
-import { generateAndDownloadPdf } from './services/pdfGenerator';
+import {
+  generateAndDownloadPdf,
+  generateAndShareImage,
+} from './services/pdfGenerator';
 import { exportInvoicesCsv } from './services/csvExport';
 import type { EmailDraftMode, EmailSendResult } from './services/emailService';
 import {
@@ -991,6 +996,7 @@ export default function App() {
       photos: carryPhotos && Array.isArray(quote.photos) ? quote.photos : [],
       taxLabel: quote.taxLabel,
       taxRate: quote.taxRate,
+      taxInclusive: quote.taxInclusive,
       currency: quote.currency,
       discountType: quote.discountType,
       discountValue: quote.discountValue,
@@ -1167,6 +1173,39 @@ export default function App() {
     );
   };
 
+  const handleAddTermSnippet = (snippet: SavedTermSnippet) => {
+    setData((prev) => {
+      const existing = Array.isArray(prev.business.savedTerms)
+        ? prev.business.savedTerms
+        : DEFAULT_TERMS_SNIPPETS;
+      const nextData: AppData = {
+        ...prev,
+        business: {
+          ...prev.business,
+          savedTerms: [...existing, snippet],
+        },
+        businessUpdatedAt: new Date().toISOString(),
+      };
+      scheduleSilentAutoBackup(nextData);
+      return nextData;
+    });
+    notify(
+      'success',
+      'Saved Terms Clause',
+      `"${snippet.title}" is now ready for 1-tap toggling on future quotes and invoices.`
+    );
+  };
+
+  const handleManageTerms = () => {
+    setActiveTab('settings');
+    setScreen({ type: 'list' });
+    window.setTimeout(() => {
+      document
+        .getElementById('terms-snippets-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  };
+
   const handleExportInvoicesCsv = async () => {
     try {
       const filename = await exportInvoicesCsv(data.invoices);
@@ -1230,6 +1269,55 @@ export default function App() {
       notify(
         'error',
         'PDF generation failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    }
+  };
+
+  const handleShareQuoteImage = async (quote: Quote) => {
+    try {
+      const result = await generateAndShareImage({
+        kind: 'quote',
+        doc: quote,
+        business: data.business,
+        isPro: data.isPro,
+      });
+      notify(
+        'success',
+        result.method === 'download' ? `Saved ${result.filename}` : `Shared ${result.filename}`,
+        'Crisp PNG image ready to drop straight into WhatsApp or SMS.'
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      notify(
+        'error',
+        'Image export failed',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
+    }
+  };
+
+  const handleShareInvoiceImage = async (invoice: Invoice, asReceipt = false) => {
+    try {
+      const result = await generateAndShareImage({
+        kind: 'invoice',
+        doc: invoice,
+        business: data.business,
+        isPro: data.isPro,
+        asReceipt,
+      });
+      notify(
+        'success',
+        result.method === 'download' ? `Saved ${result.filename}` : `Shared ${result.filename}`,
+        asReceipt
+          ? 'Paid Receipt PNG ready to send in WhatsApp or SMS.'
+          : 'Invoice PNG image ready to send in WhatsApp or SMS.'
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      notify(
+        'error',
+        'Image export failed',
         err instanceof Error ? err.message : 'Please try again.'
       );
     }
@@ -1603,6 +1691,8 @@ export default function App() {
                   ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }, 120);
             }}
+            onAddTermSnippet={handleAddTermSnippet}
+            onManageTerms={handleManageTerms}
             onCancel={() => setScreen({ type: 'list' })}
           />
         ) : screen.type === 'invoice-builder' ? (
@@ -1629,6 +1719,8 @@ export default function App() {
                   ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }, 120);
             }}
+            onAddTermSnippet={handleAddTermSnippet}
+            onManageTerms={handleManageTerms}
             onCancel={() =>
               screen.invoice
                 ? setScreen({ type: 'invoice-detail', invoiceId: screen.invoice.id })
@@ -1646,6 +1738,7 @@ export default function App() {
             onStatusChange={handleQuoteStatusChange}
             onSaveSignature={handleSaveQuoteSignature}
             onDownloadPdf={handleDownloadQuotePdf}
+            onShareImage={handleShareQuoteImage}
             onOpenEmail={(q) =>
               setEmailModal({ open: true, kind: 'quote', doc: q })
             }
@@ -1670,6 +1763,7 @@ export default function App() {
             onDelete={handleDeleteInvoice}
             onDownloadPdf={(inv) => handleDownloadInvoicePdf(inv, false)}
             onDownloadReceipt={(inv) => handleDownloadInvoicePdf(inv, true)}
+            onShareImage={handleShareInvoiceImage}
             onOpenEmail={(inv) =>
               setEmailModal({
                 open: true,
@@ -1714,6 +1808,8 @@ export default function App() {
                   ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }, 120);
             }}
+            onAddTermSnippet={handleAddTermSnippet}
+            onManageTerms={handleManageTerms}
           />
         ) : activeTab === 'quotes' ? (
           <QuotesListView

@@ -56,6 +56,7 @@ export function buildDefaultEmailDraft(
     discountType: doc.discountType,
     discountValue: doc.discountValue,
     amountPaid: !isQuote && !isPaidInvoice ? (doc as Invoice).amountPaid : 0,
+    taxInclusive: doc.taxInclusive,
   });
   const senderName = business.name || 'TabTally';
   const dateLabel = isQuote ? t.validUntil : isReceipt ? t.paidOn : t.dueDate;
@@ -209,6 +210,16 @@ export function buildDefaultEmailDraft(
 
   const closingLine = isReceipt ? t.emailClosingReceipt : t.emailClosingStandard;
 
+  const taxLineText = totals.taxInclusive
+    ? `${t.includesTax(doc.taxLabel || 'Tax', doc.taxRate)}: ${formatMoney(
+        totals.taxAmount,
+        doc.currency
+      )}`
+    : `${doc.taxLabel || 'Tax'} (${doc.taxRate}%): ${formatMoney(
+        totals.taxAmount,
+        doc.currency
+      )}`;
+
   const body = [
     t.greeting(doc.clientName),
     '',
@@ -224,10 +235,7 @@ export function buildDefaultEmailDraft(
     '',
     `${t.subtotal}: ${formatMoney(totals.subtotal, doc.currency)}`,
     discountLine,
-    `${doc.taxLabel || 'Tax'} (${doc.taxRate}%): ${formatMoney(
-      totals.taxAmount,
-      doc.currency
-    )}`,
+    taxLineText,
     ...depositLines,
     paymentSection,
     photoNote,

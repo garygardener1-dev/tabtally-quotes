@@ -12,6 +12,7 @@ import {
   Crown,
   Download,
   ExternalLink,
+  FileText,
   HardDrive,
   Image as ImageIcon,
   Loader2,
@@ -32,10 +33,12 @@ import type {
   CloudStatus,
   CurrencyCode,
   GoogleDriveSettings,
+  SavedTermSnippet,
   ServicePreset,
 } from '../types';
 import {
   DEFAULT_DOCUMENT_STYLE,
+  DEFAULT_TERMS_SNIPPETS,
   FREE_DOCUMENT_LIMIT,
   GENERAL_SERVICE_PRESETS,
   TAX_PRESETS,
@@ -121,10 +124,49 @@ export function SettingsView({
   const [newSvcPrice, setNewSvcPrice] = useState('');
   const [newSvcTaxable, setNewSvcTaxable] = useState(true);
 
+  // New Terms & Conditions Snippet Draft
+  const [newTermTitle, setNewTermTitle] = useState('');
+  const [newTermText, setNewTermText] = useState('');
+
+  const savedTerms: SavedTermSnippet[] = Array.isArray(business.savedTerms)
+    ? business.savedTerms
+    : DEFAULT_TERMS_SNIPPETS;
+
   const envClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   const effectiveClientId = getEffectiveGoogleClientId(googleDrive.customClientId);
   const paymentUrlValid = isValidPaymentUrl(business.paymentLinkUrl || '');
   const normalizedPaymentUrl = normalizePaymentUrl(business.paymentLinkUrl || '');
+
+  const handleAddTermSnippet = () => {
+    const text = newTermText.trim();
+    if (!text) {
+      onNotify('error', 'Enter clause wording', 'Type the term or condition you want to reuse.');
+      return;
+    }
+    const title =
+      newTermTitle.trim() ||
+      (text.length > 24 ? `${text.slice(0, 22).trim()}…` : text);
+    const nextSnippet: SavedTermSnippet = {
+      id: generateId('term'),
+      title,
+      text,
+    };
+    onUpdateBusiness({ savedTerms: [...savedTerms, nextSnippet] });
+    setNewTermTitle('');
+    setNewTermText('');
+    onNotify('success', 'Saved Terms Clause', `"${title}" is now ready for 1-tap insertion.`);
+  };
+
+  const handleDeleteTermSnippet = (id: string) => {
+    onUpdateBusiness({ savedTerms: savedTerms.filter((t) => t.id !== id) });
+  };
+
+  const handleResetTermsSnippets = () => {
+    onUpdateBusiness({
+      savedTerms: DEFAULT_TERMS_SNIPPETS.map((t) => ({ ...t })),
+    });
+    onNotify('info', 'Default Terms & Conditions restored');
+  };
 
   const handleAddServicePreset = () => {
     const label = newSvcLabel.trim();
@@ -572,6 +614,26 @@ export function SettingsView({
                   />
                 </div>
               </div>
+
+              <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-3 cursor-pointer">
+                <div>
+                  <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
+                    Prices Include Tax (Tax-Inclusive Pricing)
+                  </span>
+                  <span className="text-[11px] text-slate-500 block mt-0.5 leading-relaxed">
+                    Ideal for UK, EU, Australian &amp; NZ businesses quoting VAT/GST-inclusive prices (e.g. £120 total includes £20 VAT rather than adding tax on top). Can be overridden per document.
+                  </span>
+                </div>
+                <input
+                  id="biz-tax-inclusive-toggle"
+                  type="checkbox"
+                  checked={Boolean(business.taxInclusive)}
+                  onChange={(e) =>
+                    onUpdateBusiness({ taxInclusive: e.target.checked })
+                  }
+                  className="h-4 w-4 mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                />
+              </label>
             </div>
           </section>
 
@@ -898,6 +960,110 @@ export function SettingsView({
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Item
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Reusable Terms & Conditions Snippets */}
+          <section
+            id="terms-snippets-section"
+            className="card-surface p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <FileText className="h-5 w-5 text-blue-600 shrink-0" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Reusable Terms &amp; Conditions ({savedTerms.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    1-tap clauses you can toggle onto any Quote, Estimate, or Invoice
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetTermsSnippets}
+                className="text-xs font-semibold text-slate-500 hover:text-blue-700 hover:underline"
+              >
+                Reset Defaults
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+              {savedTerms.length === 0 ? (
+                <p className="p-4 text-xs text-slate-500 text-center">
+                  No saved clauses yet. Add your favorite warranty, deposit, or payment terms below.
+                </p>
+              ) : (
+                savedTerms.map((term) => (
+                  <div
+                    key={term.id}
+                    className="flex items-start justify-between gap-3 px-4 py-3 bg-white/80"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900">
+                        {term.title}
+                      </p>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        {term.text}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTermSnippet(term.id)}
+                      aria-label={`Delete ${term.title}`}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <p className="text-xs font-bold text-slate-800">
+                Add New Reusable Clause
+              </p>
+              <div className="space-y-2.5">
+                <div>
+                  <label htmlFor="new-term-title" className="label-text text-[11px]">
+                    Short Button Label
+                  </label>
+                  <input
+                    id="new-term-title"
+                    type="text"
+                    value={newTermTitle}
+                    onChange={(e) => setNewTermTitle(e.target.value)}
+                    placeholder="e.g. 50% Deposit or Late Fee Policy"
+                    className="input-field py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-term-text" className="label-text text-[11px]">
+                    Full Clause Wording
+                  </label>
+                  <textarea
+                    id="new-term-text"
+                    rows={2}
+                    value={newTermText}
+                    onChange={(e) => setNewTermText(e.target.value)}
+                    placeholder="e.g. A 2% monthly late fee applies to balances overdue by more than 30 days."
+                    className="input-field py-2 text-xs resize-y"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    id="add-term-snippet-btn"
+                    onClick={handleAddTermSnippet}
+                    className="btn-primary py-2 px-3.5 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Clause
                   </button>
                 </div>
               </div>

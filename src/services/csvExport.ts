@@ -26,6 +26,7 @@ export async function exportInvoicesCsv(invoices: Invoice[]): Promise<string> {
     'Discount',
     'Tax Label',
     'Tax Rate (%)',
+    'Tax Inclusive',
     'Tax Amount',
     'Total',
     'Amount Paid',
@@ -39,6 +40,7 @@ export async function exportInvoicesCsv(invoices: Invoice[]): Promise<string> {
       discountType: inv.discountType,
       discountValue: inv.discountValue,
       amountPaid: effectiveStatus === 'Paid' ? undefined : inv.amountPaid,
+      taxInclusive: inv.taxInclusive,
     });
 
     const recordedPaid =
@@ -59,6 +61,7 @@ export async function exportInvoicesCsv(invoices: Invoice[]): Promise<string> {
       totals.discountAmount.toFixed(2),
       inv.taxLabel,
       inv.taxRate,
+      inv.taxInclusive ? 'Yes' : 'No',
       totals.taxAmount.toFixed(2),
       totals.total.toFixed(2),
       recordedPaid.toFixed(2),

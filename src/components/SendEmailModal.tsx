@@ -85,6 +85,7 @@ export function SendEmailModal({
             discountType: doc.discountType,
             discountValue: doc.discountValue,
             amountPaid: (doc as Invoice).amountPaid,
+            taxInclusive: doc.taxInclusive,
           }).balanceDue
         )
       : null;

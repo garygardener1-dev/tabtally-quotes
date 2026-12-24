@@ -44,6 +44,7 @@ export interface DocumentTotals {
   discountedSubtotal: number;
   taxableSubtotal: number;
   taxAmount: number;
+  taxInclusive: boolean;
   total: number;
   amountPaid: number;
   balanceDue: number;
@@ -53,6 +54,7 @@ export interface TotalsOptions {
   discountType?: DiscountType;
   discountValue?: number;
   amountPaid?: number;
+  taxInclusive?: boolean;
 }
 
 export function calculateTotals(
@@ -100,8 +102,15 @@ export function calculateTotals(
       : rawTaxableSubtotal;
 
   const safeRate = Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0;
-  const taxAmount = roundCurrency((taxableSubtotal * safeRate) / 100);
-  const total = roundCurrency(discountedSubtotal + taxAmount);
+  const taxInclusive = Boolean(options?.taxInclusive);
+  const taxAmount = taxInclusive
+    ? safeRate > 0
+      ? roundCurrency(taxableSubtotal * (safeRate / (100 + safeRate)))
+      : 0
+    : roundCurrency((taxableSubtotal * safeRate) / 100);
+  const total = taxInclusive
+    ? discountedSubtotal
+    : roundCurrency(discountedSubtotal + taxAmount);
 
   const rawPaid =
     options?.amountPaid && Number.isFinite(options.amountPaid)
@@ -116,6 +125,7 @@ export function calculateTotals(
     discountedSubtotal,
     taxableSubtotal,
     taxAmount,
+    taxInclusive,
     total,
     amountPaid,
     balanceDue,

@@ -1,8 +1,44 @@
-import type { AppData, BusinessProfile, Client, Invoice, Quote, ServicePreset } from '../types';
+import type {
+  AppData,
+  BusinessProfile,
+  Client,
+  Invoice,
+  Quote,
+  SavedTermSnippet,
+  ServicePreset,
+} from '../types';
 import { addDaysISO, todayISO } from '../utils/calculations';
 
 export const FREE_DOCUMENT_LIMIT = 3;
 export const PRO_UNLOCK_CODE = 'TABTALLYPRO';
+
+export const DEFAULT_TERMS_SNIPPETS: SavedTermSnippet[] = [
+  {
+    id: 'term_valid_30',
+    title: 'Valid 30 Days',
+    text: 'This quote is valid for 30 days from the issue date.',
+  },
+  {
+    id: 'term_deposit_50',
+    title: '50% Deposit',
+    text: 'A 50% deposit is required to schedule and begin work, with the remaining balance due upon completion.',
+  },
+  {
+    id: 'term_net_14',
+    title: 'Net 14 Payment',
+    text: 'Payment is due within 14 days of the invoice date.',
+  },
+  {
+    id: 'term_warranty_90',
+    title: '90-Day Guarantee',
+    text: 'All workmanship is backed by our 90-day service satisfaction guarantee.',
+  },
+  {
+    id: 'term_scope_changes',
+    title: 'Extra Scope',
+    text: 'Any additional work or materials outside the listed scope will be quoted and approved before proceeding.',
+  },
+];
 
 export const GENERAL_SERVICE_PRESETS: ServicePreset[] = [
   {
@@ -97,12 +133,14 @@ export const DEFAULT_BUSINESS_PROFILE: BusinessProfile = {
   currency: 'CAD',
   taxLabel: 'HST',
   taxRate: 13,
+  taxInclusive: false,
   logoBase64: null,
   logoMeta: null,
   defaultQuoteNotes:
     'Pricing valid for 14 days. All standard workmanship is backed by our 90-day service guarantee. No payment due until work is approved and completed.',
   defaultInvoiceNotes:
     'Thank you for your business! Please include the invoice number in your payment reference.',
+  savedTerms: DEFAULT_TERMS_SNIPPETS.map((t) => ({ ...t })),
   paymentLinkUrl: '',
   paymentLinkLabel: 'Pay Online',
   autoAppendPaypalAmount: true,

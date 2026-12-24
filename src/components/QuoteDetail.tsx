@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   FileCheck2,
+  Image as ImageIcon,
   Loader2,
   Mail,
   MapPin,
@@ -49,6 +50,7 @@ interface QuoteDetailProps {
   onStatusChange: (quoteId: string, status: QuoteStatus) => void;
   onSaveSignature: (quoteId: string, signature: CustomerSignature | null) => void;
   onDownloadPdf: (quote: Quote) => Promise<void>;
+  onShareImage: (quote: Quote) => Promise<void>;
   onOpenEmail: (quote: Quote) => void;
   onOpenShare: (quote: Quote) => void;
   onConvertToInvoice: (
@@ -70,6 +72,7 @@ export function QuoteDetail({
   onStatusChange,
   onSaveSignature,
   onDownloadPdf,
+  onShareImage,
   onOpenEmail,
   onOpenShare,
   onConvertToInvoice,
@@ -81,6 +84,7 @@ export function QuoteDetail({
   const [dueDate, setDueDate] = useState(() => addDaysISO(todayISO(), 14));
   const [carryPhotos, setCarryPhotos] = useState(true);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<PhotoAttachment | null>(null);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
 
@@ -92,8 +96,9 @@ export function QuoteDetail({
       calculateTotals(quote.items, quote.taxRate, {
         discountType: quote.discountType,
         discountValue: quote.discountValue,
+        taxInclusive: quote.taxInclusive,
       }),
-    [quote.items, quote.taxRate, quote.discountType, quote.discountValue]
+    [quote.items, quote.taxRate, quote.discountType, quote.discountValue, quote.taxInclusive]
   );
 
   const selectedItems = useMemo(
@@ -106,8 +111,9 @@ export function QuoteDetail({
       calculateTotals(selectedItems, quote.taxRate, {
         discountType: quote.discountType,
         discountValue: quote.discountValue,
+        taxInclusive: quote.taxInclusive,
       }),
-    [selectedItems, quote.taxRate, quote.discountType, quote.discountValue]
+    [selectedItems, quote.taxRate, quote.discountType, quote.discountValue, quote.taxInclusive]
   );
 
   const allSelected =
@@ -139,6 +145,15 @@ export function QuoteDetail({
       await onDownloadPdf(quote);
     } finally {
       setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleImageClick = async () => {
+    setIsGeneratingImage(true);
+    try {
+      await onShareImage(quote);
+    } finally {
+      setIsGeneratingImage(false);
     }
   };
 
@@ -178,6 +193,11 @@ export function QuoteDetail({
               <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
                 {quote.currency}
               </span>
+              {quote.taxInclusive && quote.taxRate > 0 && (
+                <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                  Tax Incl.
+                </span>
+              )}
               {quote.customerSignature && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
                   <CheckCircle2 className="h-3 w-3" />
@@ -216,7 +236,7 @@ export function QuoteDetail({
             type="button"
             id="quote-download-pdf-btn"
             onClick={handlePdfClick}
-            disabled={isGeneratingPdf}
+            disabled={isGeneratingPdf || isGeneratingImage}
             className="btn-secondary px-3.5 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
           >
             {isGeneratingPdf ? (
@@ -225,6 +245,21 @@ export function QuoteDetail({
               <Download className="h-4 w-4" />
             )}
             PDF
+          </button>
+          <button
+            type="button"
+            id="quote-share-image-btn"
+            onClick={handleImageClick}
+            disabled={isGeneratingImage || isGeneratingPdf}
+            className="btn-secondary px-3.5 py-2.5 border-indigo-200 text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100"
+            title="Save or share as a crisp PNG image for WhatsApp or SMS"
+          >
+            {isGeneratingImage ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ImageIcon className="h-4 w-4" />
+            )}
+            Image
           </button>
           <button
             type="button"
@@ -696,7 +731,9 @@ export function QuoteDetail({
             )}
             <div className="flex justify-between text-slate-600">
               <span>
-                {quote.taxLabel} ({quote.taxRate}%)
+                {selectedTotals.taxInclusive
+                  ? `Includes ${quote.taxLabel} (${quote.taxRate}%)`
+                  : `${quote.taxLabel} (${quote.taxRate}%)`}
               </span>
               <span className="font-mono font-semibold text-slate-900">
                 {formatMoney(selectedTotals.taxAmount, quote.currency)}

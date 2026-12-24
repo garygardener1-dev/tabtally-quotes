@@ -57,6 +57,8 @@ export interface DocTranslations {
   taxExempt: string;
   subtotal: string;
   discount: string;
+  includesTax: (label: string, rate: number) => string;
+  taxInclusiveBadge: string;
   invoiceTotal: string;
   depositPaid: string;
   balanceDue: string;
@@ -133,6 +135,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Tax-exempt',
     subtotal: 'Subtotal',
     discount: 'Discount',
+    includesTax: (label, rate) => `Includes ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Tax Inclusive',
     invoiceTotal: 'Invoice Total',
     depositPaid: 'Deposit / Paid',
     balanceDue: 'Balance Due',
@@ -220,6 +224,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Exonéré de taxe',
     subtotal: 'Sous-total',
     discount: 'Rabais',
+    includesTax: (label, rate) => `Inclut ${label} (${rate} %)`,
+    taxInclusiveBadge: 'Taxes incluses',
     invoiceTotal: 'Total de la facture',
     depositPaid: 'Acompte / Payé',
     balanceDue: 'Solde dû',
@@ -307,6 +313,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Exento de impuestos',
     subtotal: 'Subtotal',
     discount: 'Descuento',
+    includesTax: (label, rate) => `Incluye ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Impuestos incluidos',
     invoiceTotal: 'Total factura',
     depositPaid: 'Anticipo / Pagado',
     balanceDue: 'Saldo pendiente',
@@ -394,6 +402,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Di-dreth',
     subtotal: 'Is-gyfanswm',
     discount: 'Gostyngiad',
+    includesTax: (label, rate) => `Yn cynnwys ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Treth wedi’i chynnwys',
     invoiceTotal: 'Cyfanswm yr Anfoneb',
     depositPaid: 'Blaendal / Talwyd',
     balanceDue: 'Balans yn Ddyledus',
@@ -481,6 +491,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Steuerfrei',
     subtotal: 'Zwischensumme',
     discount: 'Rabatt',
+    includesTax: (label, rate) => `Enthält ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Inkl. Steuer',
     invoiceTotal: 'Rechnungssumme',
     depositPaid: 'Anzahlung / Bezahlt',
     balanceDue: 'Offener Betrag',
@@ -568,6 +580,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Esente IVA',
     subtotal: 'Subtotale',
     discount: 'Sconto',
+    includesTax: (label, rate) => `Include ${label} (${rate}%)`,
+    taxInclusiveBadge: 'IVA inclusa',
     invoiceTotal: 'Totale fattura',
     depositPaid: 'Acconto / Pagato',
     balanceDue: 'Saldo dovuto',
@@ -655,6 +669,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Isento de imposto',
     subtotal: 'Subtotal',
     discount: 'Desconto',
+    includesTax: (label, rate) => `Inclui ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Imposto incluído',
     invoiceTotal: 'Total da fatura',
     depositPaid: 'Sinal / Pago',
     balanceDue: 'Saldo a pagar',
@@ -742,6 +758,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'BTW-vrij',
     subtotal: 'Subtotaal',
     discount: 'Korting',
+    includesTax: (label, rate) => `Inclusief ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Inclusief btw',
     invoiceTotal: 'Factuurtotaal',
     depositPaid: 'Aanbetaling / Betaald',
     balanceDue: 'Openstaand saldo',
@@ -829,6 +847,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Zwolnione z VAT',
     subtotal: 'Suma netto',
     discount: 'Rabat',
+    includesTax: (label, rate) => `Zawiera ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Ceny brutto',
     invoiceTotal: 'Suma faktury',
     depositPaid: 'Zaliczka / Zapłacono',
     balanceDue: 'Pozostało do zapłaty',
@@ -916,6 +936,8 @@ const TRANSLATIONS: Record<DocumentLanguage, DocTranslations> = {
     taxExempt: 'Momsfri',
     subtotal: 'Delsumma',
     discount: 'Rabatt',
+    includesTax: (label, rate) => `Inkl. ${label} (${rate}%)`,
+    taxInclusiveBadge: 'Inkl. moms',
     invoiceTotal: 'Fakturabelopp',
     depositPaid: 'Förskott / Betalt',
     balanceDue: 'Att betala',

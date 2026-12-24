@@ -15,6 +15,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Image as ImageIcon,
   Languages,
   Loader2,
   Mail,
@@ -33,6 +34,7 @@ import type {
   DocumentLanguage,
   Invoice,
   RecurrenceFrequency,
+  SavedTermSnippet,
 } from '../types';
 import {
   addRecurrenceInterval,
@@ -55,6 +57,7 @@ import {
   resolveInvoicePayment,
 } from '../utils/paymentLinks';
 import { InvoiceStatusBadge, SampleBadge } from './StatusBadge';
+import { TermsSnippetsBar } from './TermsSnippetsBar';
 
 interface InvoiceDetailProps {
   invoice: Invoice;
@@ -67,6 +70,7 @@ interface InvoiceDetailProps {
   onDelete: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
   onDownloadReceipt: (invoice: Invoice) => Promise<void>;
+  onShareImage: (invoice: Invoice, asReceipt?: boolean) => Promise<void>;
   onOpenEmail: (invoice: Invoice) => void;
   onOpenEmailReceipt: (invoice: Invoice) => void;
   onOpenReminder: (invoice: Invoice) => void;
@@ -74,6 +78,8 @@ interface InvoiceDetailProps {
   onViewSourceQuote?: (quoteId: string) => void;
   onOpenDisclaimer: () => void;
   onGoToPaymentSettings: () => void;
+  onAddTermSnippet?: (snippet: SavedTermSnippet) => void;
+  onManageTerms?: () => void;
 }
 
 export function InvoiceDetail({
@@ -87,6 +93,7 @@ export function InvoiceDetail({
   onDelete,
   onDownloadPdf,
   onDownloadReceipt,
+  onShareImage,
   onOpenEmail,
   onOpenEmailReceipt,
   onOpenReminder,
@@ -94,9 +101,12 @@ export function InvoiceDetail({
   onViewSourceQuote,
   onOpenDisclaimer,
   onGoToPaymentSettings,
+  onAddTermSnippet,
+  onManageTerms,
 }: InvoiceDetailProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [notesDraft, setNotesDraft] = useState(invoice.notes);
   const [notesSaved, setNotesSaved] = useState(false);
   const [payLinkCopied, setPayLinkCopied] = useState(false);
@@ -111,6 +121,7 @@ export function InvoiceDetail({
     discountType: invoice.discountType,
     discountValue: invoice.discountValue,
     amountPaid: isPaid ? undefined : invoice.amountPaid,
+    taxInclusive: invoice.taxInclusive,
   });
   const photos = Array.isArray(invoice.photos) ? invoice.photos : [];
   const payment = resolveInvoicePayment(invoice, business, totals.balanceDue);
@@ -131,6 +142,15 @@ export function InvoiceDetail({
       await onDownloadReceipt(invoice);
     } finally {
       setIsGeneratingReceipt(false);
+    }
+  };
+
+  const handleShareImage = async (asReceipt = false) => {
+    setIsGeneratingImage(true);
+    try {
+      await onShareImage(invoice, asReceipt);
+    } finally {
+      setIsGeneratingImage(false);
     }
   };
 
@@ -180,10 +200,11 @@ export function InvoiceDetail({
     });
   };
 
-  const handleSaveNotes = () => {
+  const handleSaveNotes = (nextValue?: string) => {
+    const val = (typeof nextValue === 'string' ? nextValue : notesDraft).trim();
     onUpdateInvoice({
       ...invoice,
-      notes: notesDraft.trim(),
+      notes: val,
       updatedAt: new Date().toISOString(),
     });
     setNotesSaved(true);
@@ -213,6 +234,11 @@ export function InvoiceDetail({
               <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
                 {invoice.currency}
               </span>
+              {invoice.taxInclusive && invoice.taxRate > 0 && (
+                <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                  Tax Incl.
+                </span>
+              )}
               {invoice.isSample && <SampleBadge />}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -250,7 +276,7 @@ export function InvoiceDetail({
             type="button"
             id="invoice-download-pdf-btn"
             onClick={handleDownloadPdf}
-            disabled={isGeneratingPdf}
+            disabled={isGeneratingPdf || isGeneratingImage}
             className="btn-secondary px-3.5 py-2.5 border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
           >
             {isGeneratingPdf ? (
@@ -259,6 +285,22 @@ export function InvoiceDetail({
               <Download className="h-4 w-4" />
             )}
             PDF
+          </button>
+
+          <button
+            type="button"
+            id="invoice-share-image-btn"
+            onClick={() => handleShareImage(false)}
+            disabled={isGeneratingImage || isGeneratingPdf}
+            className="btn-secondary px-3.5 py-2.5 border-indigo-200 text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100"
+            title="Save or share as a crisp PNG image for WhatsApp or SMS"
+          >
+            {isGeneratingImage ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ImageIcon className="h-4 w-4" />
+            )}
+            Image
           </button>
 
           <button
@@ -818,7 +860,7 @@ export function InvoiceDetail({
             )}
           </section>
 
-          {/* Editable Payment Notes */}
+          {/* Editable Payment Notes & Reusable Terms Snippets */}
           <section className="card-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
               <label htmlFor="invoice-notes-editor" className="label-text mb-0">
@@ -830,12 +872,22 @@ export function InvoiceDetail({
                 </span>
               )}
             </div>
+            <TermsSnippetsBar
+              notes={notesDraft}
+              savedTerms={business.savedTerms}
+              onChangeNotes={(next) => {
+                setNotesDraft(next);
+                handleSaveNotes(next);
+              }}
+              onAddSnippet={onAddTermSnippet}
+              onManageTerms={onManageTerms}
+            />
             <textarea
               id="invoice-notes-editor"
               rows={3}
               value={notesDraft}
               onChange={(e) => setNotesDraft(e.target.value)}
-              onBlur={handleSaveNotes}
+              onBlur={() => handleSaveNotes()}
               className="input-field resize-y"
             />
           </section>
@@ -872,7 +924,9 @@ export function InvoiceDetail({
             )}
             <div className="flex justify-between text-slate-600">
               <span>
-                {invoice.taxLabel} ({invoice.taxRate}%)
+                {totals.taxInclusive
+                  ? `Includes ${invoice.taxLabel} (${invoice.taxRate}%)`
+                  : `${invoice.taxLabel} (${invoice.taxRate}%)`}
               </span>
               <span className="font-mono font-semibold text-slate-900">
                 {formatMoney(totals.taxAmount, invoice.currency)}
@@ -985,19 +1039,35 @@ export function InvoiceDetail({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={isGeneratingPdf}
-              className="w-full btn-secondary py-3"
-            >
-              {isGeneratingPdf ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4 text-blue-600" />
-              )}
-              Download PDF
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={isGeneratingPdf || isGeneratingImage}
+                className="btn-secondary py-3 text-xs sm:text-sm"
+              >
+                {isGeneratingPdf ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4 text-blue-600" />
+                )}
+                PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleShareImage(isPaid)}
+                disabled={isGeneratingImage || isGeneratingPdf}
+                className="btn-secondary py-3 text-xs sm:text-sm border-indigo-200 text-indigo-800 bg-indigo-50/60 hover:bg-indigo-100"
+              >
+                {isGeneratingImage ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ImageIcon className="h-4 w-4 text-indigo-600" />
+                )}
+                {isPaid ? 'Receipt PNG' : 'Image PNG'}
+              </button>
+            </div>
           </div>
 
           {/* Verify Totals & Payment Disclaimer */}

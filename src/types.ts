@@ -69,6 +69,12 @@ export interface PhotoAttachment {
   addedAt: string;
 }
 
+export interface SavedTermSnippet {
+  id: string;
+  title: string;
+  text: string;
+}
+
 export interface BusinessProfile {
   name: string;
   address: string;
@@ -78,6 +84,7 @@ export interface BusinessProfile {
   currency: CurrencyCode;
   taxLabel: string;
   taxRate: number;
+  taxInclusive?: boolean;
   logoBase64: string | null;
   logoMeta?: {
     width: number;
@@ -86,6 +93,7 @@ export interface BusinessProfile {
   } | null;
   defaultQuoteNotes: string;
   defaultInvoiceNotes: string;
+  savedTerms?: SavedTermSnippet[];
   paymentLinkUrl: string;
   paymentLinkLabel: string;
   autoAppendPaypalAmount: boolean;
@@ -131,6 +139,7 @@ export interface Quote {
   photos: PhotoAttachment[];
   taxLabel: string;
   taxRate: number;
+  taxInclusive?: boolean;
   currency: CurrencyCode;
   discountType?: DiscountType;
   discountValue?: number;
@@ -163,6 +172,7 @@ export interface Invoice {
   photos?: PhotoAttachment[];
   taxLabel: string;
   taxRate: number;
+  taxInclusive?: boolean;
   currency: CurrencyCode;
   discountType?: DiscountType;
   discountValue?: number;

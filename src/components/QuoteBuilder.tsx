@@ -31,6 +31,7 @@ import type {
   Quote,
   QuoteDocType,
   QuoteStatus,
+  SavedTermSnippet,
   ServicePreset,
 } from '../types';
 import { GENERAL_SERVICE_PRESETS } from '../data/sampleData';
@@ -47,6 +48,7 @@ import {
 import { DOCUMENT_LANGUAGES, normalizeDocLanguage } from '../utils/docLanguages';
 import { resizeJobPhotoFile } from '../utils/imageResize';
 import { JobTimerWidget } from './JobTimerWidget';
+import { TermsSnippetsBar } from './TermsSnippetsBar';
 
 const MAX_PHOTOS_PER_DOC = 8;
 
@@ -66,6 +68,8 @@ interface QuoteBuilderProps {
   onSaveInvoice?: (invoice: Invoice, isNew: boolean) => void;
   onAddToCatalog: (preset: ServicePreset) => void;
   onManageCatalog: () => void;
+  onAddTermSnippet?: (snippet: SavedTermSnippet) => void;
+  onManageTerms?: () => void;
   onCancel: () => void;
 }
 
@@ -85,6 +89,8 @@ export function QuoteBuilder({
   onSaveInvoice,
   onAddToCatalog,
   onManageCatalog,
+  onAddTermSnippet,
+  onManageTerms,
   onCancel,
 }: QuoteBuilderProps) {
   const isInvoiceMode = mode === 'invoice';
@@ -139,6 +145,9 @@ export function QuoteBuilder({
   );
   const [taxLabel, setTaxLabel] = useState(existingDoc?.taxLabel ?? business.taxLabel);
   const [taxRate, setTaxRate] = useState<number>(existingDoc?.taxRate ?? business.taxRate);
+  const [taxInclusive, setTaxInclusive] = useState<boolean>(
+    existingDoc?.taxInclusive ?? Boolean(business.taxInclusive)
+  );
   const [discountType, setDiscountType] = useState<DiscountType>(
     existingDoc?.discountType === 'fixed' ? 'fixed' : 'percent'
   );
@@ -184,6 +193,7 @@ export function QuoteBuilder({
     discountType,
     discountValue,
     amountPaid: isInvoiceMode ? amountPaid : 0,
+    taxInclusive,
   });
   const currencyOpt = getCurrencyOption(currency);
 
@@ -415,6 +425,7 @@ export function QuoteBuilder({
         photos: cleanedPhotos,
         taxLabel: taxLabel.trim() || 'Tax',
         taxRate: Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0,
+        taxInclusive,
         currency,
         discountType,
         discountValue: cleanedDiscountVal,
@@ -452,6 +463,7 @@ export function QuoteBuilder({
       photos: cleanedPhotos,
       taxLabel: taxLabel.trim() || 'Tax',
       taxRate: Number.isFinite(taxRate) ? Math.max(0, taxRate) : 0,
+      taxInclusive,
       currency,
       discountType,
       discountValue: cleanedDiscountVal,
@@ -947,10 +959,17 @@ export function QuoteBuilder({
           </section>
 
           {/* Notes & Terms */}
-          <section className="card-surface p-5 sm:p-6 space-y-2">
-            <label htmlFor="quote-notes-input" className="label-text">
+          <section className="card-surface p-5 sm:p-6 space-y-3">
+            <label htmlFor="quote-notes-input" className="label-text mb-0">
               Notes &amp; Terms
             </label>
+            <TermsSnippetsBar
+              notes={notes}
+              savedTerms={business.savedTerms}
+              onChangeNotes={setNotes}
+              onAddSnippet={onAddTermSnippet}
+              onManageTerms={onManageTerms}
+            />
             <textarea
               id="quote-notes-input"
               rows={3}
@@ -1120,6 +1139,26 @@ export function QuoteBuilder({
                 />
               </div>
 
+              <div className="col-span-2">
+                <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 cursor-pointer">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-800 block">
+                      Prices Include Tax (Tax-Inclusive)
+                    </span>
+                    <span className="text-[10.5px] text-slate-500 block">
+                      e.g. UK/EU/AU VAT or GST already built into line prices
+                    </span>
+                  </div>
+                  <input
+                    id="quote-tax-inclusive-toggle"
+                    type="checkbox"
+                    checked={taxInclusive}
+                    onChange={(e) => setTaxInclusive(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                  />
+                </label>
+              </div>
+
               {/* Optional Discount */}
               <div className="col-span-2 pt-2 border-t border-slate-100">
                 <label
@@ -1221,7 +1260,9 @@ export function QuoteBuilder({
 
               <div className="flex justify-between text-slate-600">
                 <span>
-                  {taxLabel || 'Tax'} ({taxRate}%)
+                  {totals.taxInclusive
+                    ? `Includes ${taxLabel || 'Tax'} (${taxRate}%)`
+                    : `${taxLabel || 'Tax'} (${taxRate}%)`}
                 </span>
                 <span className="font-mono font-semibold text-slate-900">
                   {formatMoney(totals.taxAmount, currency)}

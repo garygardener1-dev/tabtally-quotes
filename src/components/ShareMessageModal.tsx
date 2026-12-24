@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   FileText,
+  Image as ImageIcon,
   Loader2,
   MessageSquare,
   Share2,
@@ -17,7 +18,10 @@ import {
   getEffectiveInvoiceStatus,
 } from '../utils/calculations';
 import { resolveInvoicePayment } from '../utils/paymentLinks';
-import { generatePdfArtifact } from '../services/pdfGenerator';
+import {
+  generateAndShareImage,
+  generatePdfArtifact,
+} from '../services/pdfGenerator';
 
 interface ShareMessageModalProps {
   isOpen: boolean;
@@ -45,6 +49,7 @@ function buildCompactShareText(
     discountType: doc.discountType,
     discountValue: doc.discountValue,
     amountPaid: !isQuote ? (doc as Invoice).amountPaid : 0,
+    taxInclusive: doc.taxInclusive,
   });
 
   const lines: string[] = [
@@ -102,6 +107,7 @@ export function ShareMessageModal({
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [isSharingPdf, setIsSharingPdf] = useState(false);
+  const [isSharingImage, setIsSharingImage] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -258,6 +264,40 @@ export function ShareMessageModal({
     }
   };
 
+  const handleShareImage = async () => {
+    setError('');
+    setIsSharingImage(true);
+    try {
+      const result = await generateAndShareImage(
+        {
+          kind,
+          doc,
+          business,
+          isPro,
+        },
+        message
+      );
+      if (result.method === 'download') {
+        try {
+          await navigator.clipboard.writeText(message);
+        } catch {
+          // ignore clipboard failure
+        }
+        onShared(`Saved ${result.filename} — drop it straight into WhatsApp or SMS!`);
+      } else {
+        onShared(`Opened share sheet with ${result.filename}.`);
+      }
+      onClose();
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setError(
+        err instanceof Error ? err.message : 'Unable to generate PNG image to share.'
+      );
+    } finally {
+      setIsSharingImage(false);
+    }
+  };
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(message);
@@ -290,7 +330,7 @@ export function ShareMessageModal({
                 Text / Share {docLabel} #{doc.number}
               </h2>
               <p className="text-xs text-slate-500">
-                Send quickly via SMS, WhatsApp, or share the PDF directly
+                Send via SMS, WhatsApp, crisp PNG image, or PDF file
               </p>
             </div>
           </div>
@@ -382,9 +422,24 @@ export function ShareMessageModal({
 
             <button
               type="button"
+              id="share-image-direct-btn"
+              onClick={handleShareImage}
+              disabled={isSharingImage || isSharingPdf}
+              className="btn-secondary py-2.5 text-xs sm:text-sm border-indigo-200 text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100"
+            >
+              {isSharingImage ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ImageIcon className="h-4 w-4" />
+              )}
+              Share Image (PNG)
+            </button>
+
+            <button
+              type="button"
               id="share-pdf-direct-btn"
               onClick={handleSharePdf}
-              disabled={isSharingPdf}
+              disabled={isSharingPdf || isSharingImage}
               className="btn-secondary py-2.5 text-xs sm:text-sm border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100"
             >
               {isSharingPdf ? (
@@ -399,10 +454,10 @@ export function ShareMessageModal({
               type="button"
               id="share-native-text-btn"
               onClick={handleShareNativeText}
-              className="btn-secondary py-2.5 text-xs sm:text-sm"
+              className="col-span-2 btn-secondary py-2.5 text-xs sm:text-sm"
             >
               <Share2 className="h-4 w-4 text-slate-600" />
-              More Apps…
+              Share Summary via More Apps…
             </button>
           </div>
         </div>
