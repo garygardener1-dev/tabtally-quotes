@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Phone,
   QrCode,
+  Receipt,
   Settings,
   Trash2,
 } from 'lucide-react';
@@ -49,7 +50,9 @@ interface InvoiceDetailProps {
   onUpdateInvoice: (invoice: Invoice) => void;
   onDelete: (invoiceId: string) => void;
   onDownloadPdf: (invoice: Invoice) => Promise<void>;
+  onDownloadReceipt: (invoice: Invoice) => Promise<void>;
   onOpenEmail: (invoice: Invoice) => void;
+  onOpenEmailReceipt: (invoice: Invoice) => void;
   onOpenShare: (invoice: Invoice) => void;
   onViewSourceQuote?: (quoteId: string) => void;
   onOpenDisclaimer: () => void;
@@ -66,13 +69,16 @@ export function InvoiceDetail({
   onUpdateInvoice,
   onDelete,
   onDownloadPdf,
+  onDownloadReceipt,
   onOpenEmail,
+  onOpenEmailReceipt,
   onOpenShare,
   onViewSourceQuote,
   onOpenDisclaimer,
   onGoToPaymentSettings,
 }: InvoiceDetailProps) {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
   const [notesDraft, setNotesDraft] = useState(invoice.notes);
   const [notesSaved, setNotesSaved] = useState(false);
   const [payLinkCopied, setPayLinkCopied] = useState(false);
@@ -94,6 +100,15 @@ export function InvoiceDetail({
       await onDownloadPdf(invoice);
     } finally {
       setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleDownloadReceipt = async () => {
+    setIsGeneratingReceipt(true);
+    try {
+      await onDownloadReceipt(invoice);
+    } finally {
+      setIsGeneratingReceipt(false);
     }
   };
 
@@ -227,6 +242,53 @@ export function InvoiceDetail({
           </button>
         </div>
       </div>
+
+      {/* 1-Tap Paid Receipt Banner (Paid Invoices Only) */}
+      {isPaid && (
+        <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-emerald-50/70 to-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <Receipt className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-extrabold text-emerald-950">
+                Paid in Full &mdash; Send a Paid Receipt
+              </p>
+              <p className="text-xs text-emerald-800">
+                Download or email a clean <strong>PAYMENT RECEIPT</strong> PDF stamped{' '}
+                <strong>PAID IN FULL</strong> with {formatMoney(0, invoice.currency, true)} balance due.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              id="invoice-download-receipt-btn"
+              onClick={handleDownloadReceipt}
+              disabled={isGeneratingReceipt}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-[0.99] transition-all disabled:opacity-60"
+            >
+              {isGeneratingReceipt ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              Download Paid Receipt
+            </button>
+
+            <button
+              type="button"
+              id="invoice-email-receipt-btn"
+              onClick={() => onOpenEmailReceipt(invoice)}
+              className="btn-secondary px-3.5 py-2.5 text-xs sm:text-sm border-emerald-300 text-emerald-900 bg-white hover:bg-emerald-50"
+            >
+              <Mail className="h-4 w-4 text-emerald-600" />
+              Email Receipt
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Source Quote/Estimate Link */}
       {invoice.sourceQuoteNumber && (

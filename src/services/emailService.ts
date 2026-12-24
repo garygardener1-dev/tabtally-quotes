@@ -3,6 +3,7 @@ import {
   calculateTotals,
   formatDisplayDate,
   formatMoney,
+  formatTimestamp,
   getEffectiveInvoiceStatus,
   roundCurrency,
 } from '../utils/calculations';
@@ -18,26 +19,35 @@ export interface EmailDraft {
 export function buildDefaultEmailDraft(
   kind: 'quote' | 'invoice',
   doc: Quote | Invoice,
-  business: BusinessProfile
+  business: BusinessProfile,
+  asReceipt = false
 ): EmailDraft {
   const isQuote = kind === 'quote';
+  const isReceipt = !isQuote && Boolean(asReceipt);
   const docLabel = isQuote
     ? (doc as Quote).docType === 'Estimate'
       ? 'Estimate'
       : 'Quote'
+    : isReceipt
+    ? 'Payment Receipt'
     : 'Invoice';
   const isPaidInvoice =
-    !isQuote && getEffectiveInvoiceStatus(doc as Invoice) === 'Paid';
+    !isQuote && (getEffectiveInvoiceStatus(doc as Invoice) === 'Paid' || isReceipt);
   const totals = calculateTotals(doc.items, doc.taxRate, {
     discountType: doc.discountType,
     discountValue: doc.discountValue,
     amountPaid: !isQuote && !isPaidInvoice ? (doc as Invoice).amountPaid : 0,
   });
   const senderName = business.name || 'TabTally';
-  const dateLabel = isQuote ? 'Valid Until' : 'Due Date';
+  const dateLabel = isQuote ? 'Valid Until' : isReceipt ? 'Paid On' : 'Due Date';
   const secondaryDate = isQuote
     ? (doc as Quote).validUntil
     : (doc as Invoice).dueDate;
+  const secondaryDateDisplay = isReceipt
+    ? (doc as Invoice).paidAt
+      ? formatTimestamp((doc as Invoice).paidAt!)
+      : formatDisplayDate(doc.issueDate)
+    : formatDisplayDate(secondaryDate);
 
   const itemLines = doc.items
     .map((item) => {
@@ -84,11 +94,17 @@ export function buildDefaultEmailDraft(
       ? totals.balanceDue
       : totals.total;
 
-  const subject = `${docLabel} #${doc.number} from ${senderName} — ${formatMoney(
-    displayAmount,
-    doc.currency,
-    true
-  )}`;
+  const subject = isReceipt
+    ? `Payment Receipt for Invoice #${doc.number} from ${senderName} — ${formatMoney(
+        totals.total,
+        doc.currency,
+        true
+      )} PAID`
+    : `${docLabel} #${doc.number} from ${senderName} — ${formatMoney(
+        displayAmount,
+        doc.currency,
+        true
+      )}`;
 
   const discountLine =
     totals.discountAmount > 0
@@ -97,25 +113,37 @@ export function buildDefaultEmailDraft(
         }: -${formatMoney(totals.discountAmount, doc.currency)}`
       : '';
 
-  const depositLines =
-    !isQuote && !isPaidInvoice && totals.amountPaid > 0
-      ? [
-          `Invoice Total: ${formatMoney(totals.total, doc.currency, true)}`,
-          `Deposit / Paid: -${formatMoney(totals.amountPaid, doc.currency)}`,
-          `Balance Due: ${formatMoney(totals.balanceDue, doc.currency, true)}`,
-        ]
-      : [`Total: ${formatMoney(totals.total, doc.currency, true)}`];
+  const depositLines = isReceipt
+    ? [
+        `Total Paid: ${formatMoney(totals.total, doc.currency, true)}`,
+        `Balance Due: ${formatMoney(0, doc.currency, true)} (PAID IN FULL)`,
+      ]
+    : !isQuote && !isPaidInvoice && totals.amountPaid > 0
+    ? [
+        `Invoice Total: ${formatMoney(totals.total, doc.currency, true)}`,
+        `Deposit / Paid: -${formatMoney(totals.amountPaid, doc.currency)}`,
+        `Balance Due: ${formatMoney(totals.balanceDue, doc.currency, true)}`,
+      ]
+    : [`Total: ${formatMoney(totals.total, doc.currency, true)}`];
+
+  const introLine = isReceipt
+    ? `Thank you for your payment! Please find your paid receipt for Invoice #${doc.number} from ${senderName} below.`
+    : `Please find your ${docLabel.toLowerCase()} (#${doc.number}) from ${senderName} below${
+        isQuote ? ' for your review and approval' : ''
+      }.`;
+
+  const closingLine = isReceipt
+    ? 'We truly appreciate your business. Please keep this receipt for your records and let us know if we can help with anything else!'
+    : 'Please reply to this email if you have any questions or would like to proceed.';
 
   const body = [
     `Hi ${doc.clientName || 'there'},`,
     '',
-    `Please find your ${docLabel.toLowerCase()} (#${doc.number}) from ${senderName} below${
-      isQuote ? ' for your review and approval' : ''
-    }.`,
+    introLine,
     '',
-    `${docLabel} #: ${doc.number}`,
+    `${isReceipt ? 'Invoice #' : `${docLabel} #`}: ${doc.number}`,
     `Issue Date: ${formatDisplayDate(doc.issueDate)}`,
-    `${dateLabel}: ${formatDisplayDate(secondaryDate)}`,
+    `${dateLabel}: ${secondaryDateDisplay}`,
     doc.serviceAddress ? `Location: ${doc.serviceAddress}` : '',
     '',
     'Summary of Items:',
@@ -131,7 +159,7 @@ export function buildDefaultEmailDraft(
     paymentSection,
     photoNote,
     doc.notes ? `Notes: ${doc.notes}\n` : '',
-    'Please reply to this email if you have any questions or would like to proceed.',
+    closingLine,
     '',
     'Best regards,',
     senderName,
@@ -167,6 +195,7 @@ export async function sendDocumentByEmail(options: {
   body: string;
   includePdf: boolean;
   includePhotos: boolean;
+  asReceipt?: boolean;
   preferNativeWebShare?: boolean;
 }): Promise<EmailSendResult> {
   const { isNativeAndroid, emailNativeFile } = await import('./nativeShare');
@@ -179,6 +208,7 @@ export async function sendDocumentByEmail(options: {
       business: options.business,
       isPro: options.isPro,
       includePhotos: options.includePhotos,
+      asReceipt: options.asReceipt,
     });
   }
 

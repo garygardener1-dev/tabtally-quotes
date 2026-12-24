@@ -103,7 +103,8 @@ export default function App() {
     open: boolean;
     kind: 'quote' | 'invoice';
     doc: Quote | Invoice | null;
-  }>({ open: false, kind: 'quote', doc: null });
+    asReceipt?: boolean;
+  }>({ open: false, kind: 'quote', doc: null, asReceipt: false });
   const [shareModal, setShareModal] = useState<{
     open: boolean;
     kind: 'quote' | 'invoice';
@@ -1136,15 +1137,22 @@ export default function App() {
     }
   };
 
-  const handleDownloadInvoicePdf = async (invoice: Invoice) => {
+  const handleDownloadInvoicePdf = async (invoice: Invoice, asReceipt = false) => {
     try {
       const filename = await generateAndDownloadPdf({
         kind: 'invoice',
         doc: invoice,
         business: data.business,
         isPro: data.isPro,
+        asReceipt,
       });
-      notify('success', `Downloaded ${filename}`, 'Ready to send to your client.');
+      notify(
+        'success',
+        `Downloaded ${filename}`,
+        asReceipt
+          ? 'Paid Receipt stamped PAID IN FULL — ready to send to your client.'
+          : 'Ready to send to your client.'
+      );
     } catch (err) {
       notify(
         'error',
@@ -1561,9 +1569,13 @@ export default function App() {
             onTogglePaid={handleToggleInvoicePaid}
             onUpdateInvoice={handleUpdateInvoice}
             onDelete={handleDeleteInvoice}
-            onDownloadPdf={handleDownloadInvoicePdf}
+            onDownloadPdf={(inv) => handleDownloadInvoicePdf(inv, false)}
+            onDownloadReceipt={(inv) => handleDownloadInvoicePdf(inv, true)}
             onOpenEmail={(inv) =>
-              setEmailModal({ open: true, kind: 'invoice', doc: inv })
+              setEmailModal({ open: true, kind: 'invoice', doc: inv, asReceipt: false })
+            }
+            onOpenEmailReceipt={(inv) =>
+              setEmailModal({ open: true, kind: 'invoice', doc: inv, asReceipt: true })
             }
             onOpenShare={(inv) =>
               setShareModal({ open: true, kind: 'invoice', doc: inv })
@@ -1697,9 +1709,12 @@ export default function App() {
         isOpen={emailModal.open}
         kind={emailModal.kind}
         doc={emailModal.doc}
+        asReceipt={emailModal.asReceipt}
         business={data.business}
         isPro={data.isPro}
-        onClose={() => setEmailModal({ open: false, kind: 'quote', doc: null })}
+        onClose={() =>
+          setEmailModal({ open: false, kind: 'quote', doc: null, asReceipt: false })
+        }
         onSent={handleEmailSent}
         onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
       />

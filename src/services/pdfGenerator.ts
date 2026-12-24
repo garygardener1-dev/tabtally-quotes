@@ -34,6 +34,7 @@ export interface PdfDocOptions {
   business: BusinessProfile;
   isPro: boolean;
   includePhotos?: boolean;
+  asReceipt?: boolean;
 }
 
 export interface GeneratedPdfArtifact {
@@ -65,6 +66,7 @@ function buildMainLetterheadHtml({
   photoCount,
   payment,
   paymentQrDataUrl,
+  asReceipt = false,
 }: {
   kind: 'quote' | 'invoice';
   doc: Quote | Invoice;
@@ -73,6 +75,7 @@ function buildMainLetterheadHtml({
   photoCount: number;
   payment: ResolvedInvoicePayment | null;
   paymentQrDataUrl: string | null;
+  asReceipt?: boolean;
 }): string {
   const style: DocumentStyleSettings = {
     ...DEFAULT_DOCUMENT_STYLE,
@@ -85,15 +88,25 @@ function buildMainLetterheadHtml({
 
   const isQuote = kind === 'quote';
   const quoteDoc = isQuote ? (doc as Quote) : null;
-  const docLabel = isQuote ? (quoteDoc?.docType === 'Estimate' ? 'Estimate' : 'Quote') : 'Invoice';
+  const invoiceDoc = !isQuote ? (doc as Invoice) : null;
+  const isReceipt = !isQuote && Boolean(asReceipt);
+  const docLabel = isQuote
+    ? quoteDoc?.docType === 'Estimate'
+      ? 'Estimate'
+      : 'Quote'
+    : isReceipt
+    ? 'Receipt'
+    : 'Invoice';
   const customHeading = isQuote
     ? quoteDoc?.docType === 'Estimate'
       ? style.estimateTitle || 'ESTIMATE'
       : style.quoteTitle || 'QUOTE'
+    : isReceipt
+    ? 'PAYMENT RECEIPT'
     : style.invoiceTitle || 'INVOICE';
   const title = escapeHtml(customHeading.trim().toUpperCase() || docLabel.toUpperCase());
   const invoiceStatus = !isQuote ? getEffectiveInvoiceStatus(doc as Invoice) : null;
-  const isPaidInvoice = !isQuote && invoiceStatus === 'Paid';
+  const isPaidInvoice = !isQuote && (invoiceStatus === 'Paid' || isReceipt);
   const totals = calculateTotals(doc.items, doc.taxRate, {
     discountType: doc.discountType,
     discountValue: doc.discountValue,
@@ -102,6 +115,10 @@ function buildMainLetterheadHtml({
   const currencyOpt = getCurrencyOption(doc.currency);
   const dateLabel = isQuote ? 'Valid Until' : 'Due Date';
   const secondaryDate = isQuote ? (doc as Quote).validUntil : (doc as Invoice).dueDate;
+  const paidDateLabel =
+    invoiceDoc?.paidAt
+      ? formatTimestamp(invoiceDoc.paidAt)
+      : formatDisplayDate(doc.issueDate);
 
   const defaultLogoUrl =
     typeof window !== 'undefined'
@@ -191,7 +208,9 @@ function buildMainLetterheadHtml({
     'display: inline-block; margin-top: 8px; padding: 6px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: 0.08em; text-transform: uppercase;';
 
   const statusPill =
-    !isQuote && invoiceStatus === 'Paid'
+    isReceipt
+      ? `<div style="${pillBase} background: #d1fae5; color: #065f46; border: 1.5px solid #10b981;">&#10003; PAID IN FULL</div>`
+      : !isQuote && invoiceStatus === 'Paid'
       ? `<div style="${pillBase} background: #d1fae5; color: #065f46;">PAID</div>`
       : !isQuote && invoiceStatus === 'Overdue'
       ? `<div style="${pillBase} background: #fee2e2; color: #991b1b;">OVERDUE</div>`
@@ -230,9 +249,15 @@ function buildMainLetterheadHtml({
       <div><span style="color: ${labelColor};">Issue Date:</span> <strong style="color: ${strongColor};">${escapeHtml(
         formatDisplayDate(doc.issueDate)
       )}</strong></div>
-      <div><span style="color: ${labelColor};">${dateLabel}:</span> <strong style="color: ${strongColor};">${escapeHtml(
-        formatDisplayDate(secondaryDate)
-      )}</strong></div>
+      ${
+        isReceipt
+          ? `<div><span style="color: ${labelColor};">Paid On:</span> <strong style="color: ${strongColor};">${escapeHtml(
+              paidDateLabel
+            )}</strong></div>`
+          : `<div><span style="color: ${labelColor};">${dateLabel}:</span> <strong style="color: ${strongColor};">${escapeHtml(
+              formatDisplayDate(secondaryDate)
+            )}</strong></div>`
+      }
       <div><span style="color: ${labelColor};">Currency:</span> <strong style="color: ${strongColor};">${escapeHtml(
         currencyOpt.code
       )}</strong></div>
@@ -519,7 +544,9 @@ function buildMainLetterheadHtml({
                   </div>`
                 : ''
             }
-            <div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid ${accent}; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid ${
+              isReceipt ? '#059669' : accent
+            }; gap: 12px;">
               <span style="font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.04em;">
                 ${
                   !isQuote && isPaidInvoice
@@ -543,6 +570,16 @@ function buildMainLetterheadHtml({
                 )}
               </span>
             </div>
+            ${
+              isReceipt
+                ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #047857; font-weight: 700; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #a7f3d0;">
+                    <span>Balance Due</span>
+                    <span style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(
+                      formatMoney(0, doc.currency, true)
+                    )}</span>
+                  </div>`
+                : ''
+            }
           </div>
         </div>
 
@@ -550,12 +587,33 @@ function buildMainLetterheadHtml({
         ${
           doc.notes
             ? `
-          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid ${accent}; border-radius: 8px; padding: 14px 16px;">
+          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid ${
+            isReceipt ? '#059669' : accent
+          }; border-radius: 8px; padding: 14px 16px;">
             <div style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;">
               Notes &amp; Terms
             </div>
             <div style="font-size: 12.5px; color: #334155; line-height: 1.6;">
               ${nl2br(doc.notes)}
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        <!-- Paid Receipt Confirmation Box -->
+        ${
+          isReceipt
+            ? `
+          <div style="margin-top: 18px; background: #ecfdf5; border: 1.5px solid #6ee7b7; border-radius: 12px; padding: 14px 18px;">
+            <div style="font-size: 11px; font-weight: 800; color: #047857; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;">
+              &#10003; Payment Received &mdash; Paid in Full
+            </div>
+            <div style="font-size: 13px; color: #064e3b; line-height: 1.55;">
+              Thank you for your payment of <strong>${escapeHtml(
+                formatMoney(totals.total, doc.currency, true)
+              )}</strong> for Invoice <strong>#${escapeHtml(doc.number)}</strong>.
+              Recorded on <strong>${escapeHtml(paidDateLabel)}</strong>. Please retain this receipt for your records.
             </div>
           </div>
         `
@@ -873,15 +931,17 @@ async function renderHtmlElementToCanvas(
 export async function generatePdfArtifact(
   options: PdfDocOptions
 ): Promise<GeneratedPdfArtifact> {
-  const { includePhotos = true } = options;
+  const { includePhotos = true, asReceipt = false } = options;
+  const isReceipt = options.kind === 'invoice' && Boolean(asReceipt);
   const photos =
     includePhotos && Array.isArray(options.doc.photos) ? options.doc.photos : [];
 
-  // Resolve payment details & offline QR code for unpaid Invoices
+  // Resolve payment details & offline QR code for unpaid Invoices (never on Paid Receipts)
   let payment: ResolvedInvoicePayment | null = null;
   let paymentQrDataUrl: string | null = null;
   if (
     options.kind === 'invoice' &&
+    !isReceipt &&
     getEffectiveInvoiceStatus(options.doc as Invoice) !== 'Paid'
   ) {
     const inv = options.doc as Invoice;
@@ -929,7 +989,7 @@ export async function generatePdfArtifact(
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
 
-  // 1. Render main Quote / Estimate / Invoice pages
+  // 1. Render main Quote / Estimate / Invoice / Receipt pages
   const mainHtml = buildMainLetterheadHtml({
     kind: options.kind,
     doc: options.doc,
@@ -938,6 +998,7 @@ export async function generatePdfArtifact(
     photoCount: photos.length,
     payment,
     paymentQrDataUrl,
+    asReceipt: isReceipt,
   });
 
   const mainRendered = await renderHtmlElementToCanvas(mainHtml, html2canvas);
@@ -983,6 +1044,8 @@ export async function generatePdfArtifact(
       ? (options.doc as Quote).docType === 'Estimate'
         ? 'Estimate'
         : 'Quote'
+      : isReceipt
+      ? 'Receipt'
       : 'Invoice';
 
   if (photos.length > 0) {

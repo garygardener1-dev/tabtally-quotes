@@ -25,6 +25,7 @@ interface SendEmailModalProps {
   isOpen: boolean;
   kind: 'quote' | 'invoice';
   doc: Quote | Invoice | null;
+  asReceipt?: boolean;
   business: BusinessProfile;
   isPro: boolean;
   onClose: () => void;
@@ -36,6 +37,7 @@ export function SendEmailModal({
   isOpen,
   kind,
   doc,
+  asReceipt = false,
   business,
   isPro,
   onClose,
@@ -54,7 +56,7 @@ export function SendEmailModal({
 
   useEffect(() => {
     if (!isOpen || !doc) return;
-    const draft = buildDefaultEmailDraft(kind, doc, business);
+    const draft = buildDefaultEmailDraft(kind, doc, business, asReceipt);
     setTo(draft.to);
     setSubject(draft.subject);
     setBody(draft.body);
@@ -63,13 +65,14 @@ export function SendEmailModal({
     setMarkAsSent(kind === 'quote' && (doc as Quote).status === 'Draft');
     setError('');
     setCopied(false);
-  }, [isOpen, kind, doc, business]);
+  }, [isOpen, kind, doc, business, asReceipt]);
 
   if (!isOpen || !doc) return null;
 
   const isQuote = kind === 'quote';
+  const isReceipt = !isQuote && Boolean(asReceipt);
   const invoicePayment =
-    !isQuote && getEffectiveInvoiceStatus(doc as Invoice) !== 'Paid'
+    !isQuote && !isReceipt && getEffectiveInvoiceStatus(doc as Invoice) !== 'Paid'
       ? resolveInvoicePayment(
           doc as Invoice,
           business,
@@ -84,6 +87,8 @@ export function SendEmailModal({
     ? (doc as Quote).docType === 'Estimate'
       ? 'Estimate'
       : 'Quote'
+    : isReceipt
+    ? 'Paid Receipt'
     : 'Invoice';
   const photoCount = Array.isArray(doc.photos) ? doc.photos.length : 0;
 
@@ -108,6 +113,7 @@ export function SendEmailModal({
         body,
         includePdf,
         includePhotos,
+        asReceipt: isReceipt,
         preferNativeWebShare,
       });
       onSent(result, isQuote && markAsSent);
