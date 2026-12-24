@@ -21,6 +21,7 @@ import {
   createSampleClients,
   createSampleInvoices,
   createSampleQuotes,
+  DEFAULT_DOCUMENT_STYLE,
   DEFAULT_TERMS_SNIPPETS,
   FREE_DOCUMENT_LIMIT,
 } from './data/sampleData';
@@ -74,6 +75,10 @@ import { SendEmailModal } from './components/SendEmailModal';
 import { ShareMessageModal } from './components/ShareMessageModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { UserGuideModal } from './components/UserGuideModal';
+import {
+  QuickSetupModal,
+  type QuickSetupResult,
+} from './components/QuickSetupModal';
 import { ToastContainer } from './components/ToastContainer';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -109,6 +114,9 @@ export default function App() {
   }>({ open: false });
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [userGuideOpen, setUserGuideOpen] = useState(false);
+  const [quickSetupOpen, setQuickSetupOpen] = useState<boolean>(
+    () => data.setupCompleted === false
+  );
   const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
   const [emailModal, setEmailModal] = useState<{
     open: boolean;
@@ -1888,6 +1896,7 @@ export default function App() {
             onOpenUpgrade={openUpgrade}
             onOpenInstall={() => setInstallModalOpen(true)}
             onOpenUserGuide={() => setUserGuideOpen(true)}
+            onOpenQuickSetup={() => setQuickSetupOpen(true)}
             onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
             onNotify={notify}
           />
@@ -1963,6 +1972,85 @@ export default function App() {
         isPro={data.isPro}
         onClose={() => setShareModal({ open: false, kind: 'quote', doc: null })}
         onShared={(msg) => notify('success', 'Ready to Share', msg)}
+      />
+
+      <QuickSetupModal
+        isOpen={quickSetupOpen}
+        business={data.business}
+        isFirstRun={data.setupCompleted === false}
+        onComplete={(result: QuickSetupResult) => {
+          const now = new Date().toISOString();
+          setData((prev) => {
+            const nextBusiness: BusinessProfile = {
+              ...prev.business,
+              name: result.name,
+              phone: result.phone,
+              email: result.email,
+              taxNumber: result.taxNumber,
+              currency: result.currency,
+              taxLabel: result.taxLabel,
+              taxRate: result.taxRate,
+              taxInclusive: result.taxInclusive,
+              docStyle: {
+                ...DEFAULT_DOCUMENT_STYLE,
+                ...(prev.business.docStyle || {}),
+                defaultLanguage: result.defaultLanguage,
+              },
+            };
+            const nextQuotes = prev.quotes.map((q) =>
+              q.isSample
+                ? {
+                    ...q,
+                    currency: result.currency,
+                    taxLabel: result.taxLabel,
+                    taxRate: result.taxRate,
+                    taxInclusive: result.taxInclusive,
+                    language: result.defaultLanguage,
+                  }
+                : q
+            );
+            const nextInvoices = prev.invoices.map((inv) =>
+              inv.isSample
+                ? {
+                    ...inv,
+                    currency: result.currency,
+                    taxLabel: result.taxLabel,
+                    taxRate: result.taxRate,
+                    taxInclusive: result.taxInclusive,
+                    language: result.defaultLanguage,
+                  }
+                : inv
+            );
+            const nextData: AppData = {
+              ...prev,
+              setupCompleted: true,
+              business: nextBusiness,
+              businessUpdatedAt: now,
+              quotes: nextQuotes,
+              invoices: nextInvoices,
+            };
+            scheduleSilentAutoBackup(nextData);
+            return nextData;
+          });
+          setQuickSetupOpen(false);
+          notify(
+            'success',
+            'Business Setup Saved!',
+            `${result.currency} • ${
+              result.taxRate > 0
+                ? `${result.taxLabel} ${result.taxRate}% (${
+                    result.taxInclusive ? 'Included in prices' : 'Added on top'
+                  })`
+                : 'No Tax (0%)'
+            }`
+          );
+        }}
+        onSkip={() => {
+          setData((prev) =>
+            prev.setupCompleted ? prev : { ...prev, setupCompleted: true }
+          );
+          setQuickSetupOpen(false);
+        }}
       />
 
       <UserGuideModal

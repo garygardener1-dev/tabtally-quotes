@@ -210,6 +210,7 @@ export interface GoogleDriveSettings {
 export interface AppData {
   version: number;
   isPro: boolean;
+  setupCompleted?: boolean;
   business: BusinessProfile;
   businessUpdatedAt?: string;
   serviceCatalog: ServicePreset[];

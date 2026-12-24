@@ -289,6 +289,7 @@ export function createInitialAppData(): AppData {
   return {
     version: 3,
     isPro: false,
+    setupCompleted: false,
     business,
     serviceCatalog: GENERAL_SERVICE_PRESETS.map((p) => ({ ...p })),
     clients: createSampleClients(),

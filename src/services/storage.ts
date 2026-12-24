@@ -145,6 +145,8 @@ export function loadAppData(): AppData {
     return {
       version: 3,
       isPro: Boolean(parsed.isPro),
+      setupCompleted:
+        typeof parsed.setupCompleted === 'boolean' ? parsed.setupCompleted : true,
       business: {
         ...DEFAULT_BUSINESS_PROFILE,
         ...(parsed.business || {}),

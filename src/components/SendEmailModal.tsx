@@ -19,7 +19,11 @@ import {
   type EmailDraftMode,
   type EmailSendResult,
 } from '../services/emailService';
-import { calculateTotals, getEffectiveInvoiceStatus } from '../utils/calculations';
+import {
+  calculateTotals,
+  formatMoney,
+  getEffectiveInvoiceStatus,
+} from '../utils/calculations';
 import { resolveInvoicePayment } from '../utils/paymentLinks';
 
 interface SendEmailModalProps {
@@ -320,6 +324,58 @@ export function SendEmailModal({
               </div>
             )}
           </div>
+
+          {/* Pre-Send Tax & Total Verification Strip */}
+          {(() => {
+            const totals = calculateTotals(doc.items, doc.taxRate, {
+              discountType: doc.discountType,
+              discountValue: doc.discountValue,
+              amountPaid: !isQuote && !isReceipt ? (doc as Invoice).amountPaid : 0,
+              taxInclusive: doc.taxInclusive,
+            });
+            const effectiveAmount =
+              !isQuote && !isReceipt && totals.amountPaid > 0
+                ? totals.balanceDue
+                : totals.total;
+            const hasCaution =
+              !isReceipt && (Boolean(doc.taxInclusive) || doc.taxRate <= 0);
+            const taxSummary =
+              doc.taxRate <= 0
+                ? '0% Tax (no tax charged)'
+                : doc.taxInclusive
+                ? `Tax Included in prices (${doc.taxLabel || 'Tax'} ${doc.taxRate}%)`
+                : `${doc.taxLabel || 'Tax'} ${doc.taxRate}% added on top`;
+
+            return (
+              <div
+                id="email-presend-tax-check"
+                className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                  hasCaution
+                    ? 'border-amber-300 bg-amber-50 text-amber-950'
+                    : 'border-blue-200 bg-blue-50/70 text-blue-950'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold">
+                    {doc.currency} &bull; {taxSummary}
+                  </span>
+                  <span className="font-mono font-extrabold text-sm">
+                    {!isQuote && !isReceipt && totals.amountPaid > 0
+                      ? 'Balance: '
+                      : isReceipt
+                      ? 'Paid: '
+                      : 'Total: '}
+                    {formatMoney(effectiveAmount, doc.currency, true)}
+                  </span>
+                </div>
+                {hasCaution && doc.taxInclusive && doc.taxRate > 0 && (
+                  <p className="mt-1 text-[11px] text-amber-900">
+                    Double-check that your unit prices already include {doc.taxLabel || 'tax'} so you don&rsquo;t undercharge.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="flex items-start gap-2 rounded-xl border border-amber-200/90 bg-amber-50/75 px-3 py-2.5 text-[11px] text-amber-950 leading-relaxed">
             <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />

@@ -24,6 +24,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Tag,
   Trash2,
   Upload,
@@ -54,6 +55,7 @@ import { isValidPaymentUrl, normalizePaymentUrl } from '../utils/paymentLinks';
 import { getEffectiveGoogleClientId } from '../services/googleDrive';
 import { ProBadge } from './StatusBadge';
 import { DocumentDesignCard } from './DocumentDesignCard';
+import { TaxModeExplainer } from './TaxModeExplainer';
 
 interface SettingsViewProps {
   isPro: boolean;
@@ -79,6 +81,7 @@ interface SettingsViewProps {
   onOpenUpgrade: (reason?: string) => void;
   onOpenInstall: () => void;
   onOpenUserGuide: () => void;
+  onOpenQuickSetup: () => void;
   onOpenDisclaimer: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
@@ -107,6 +110,7 @@ export function SettingsView({
   onOpenUpgrade,
   onOpenInstall,
   onOpenUserGuide,
+  onOpenQuickSetup,
   onOpenDisclaimer,
   onNotify,
 }: SettingsViewProps) {
@@ -285,6 +289,16 @@ export function SettingsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="settings-quick-setup-btn"
+            onClick={onOpenQuickSetup}
+            className="btn-secondary text-xs sm:text-sm py-2 px-3.5 border-blue-200 text-blue-800 bg-blue-50/70 hover:bg-blue-100"
+          >
+            <Sparkles className="h-4 w-4 text-blue-600" />
+            Quick Setup Wizard
+          </button>
+
           <button
             type="button"
             id="settings-user-guide-btn"
@@ -615,25 +629,18 @@ export function SettingsView({
                 </div>
               </div>
 
-              <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-3 cursor-pointer">
-                <div>
-                  <span className="text-xs sm:text-sm font-semibold text-slate-900 block">
-                    Prices Include Tax (Tax-Inclusive Pricing)
-                  </span>
-                  <span className="text-[11px] text-slate-500 block mt-0.5 leading-relaxed">
-                    Ideal for UK, EU, Australian &amp; NZ businesses quoting VAT/GST-inclusive prices (e.g. £120 total includes £20 VAT rather than adding tax on top). Can be overridden per document.
-                  </span>
-                </div>
-                <input
-                  id="biz-tax-inclusive-toggle"
-                  type="checkbox"
-                  checked={Boolean(business.taxInclusive)}
-                  onChange={(e) =>
-                    onUpdateBusiness({ taxInclusive: e.target.checked })
-                  }
-                  className="h-4 w-4 mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+              <div className="space-y-2 pt-1">
+                <span className="label-text">
+                  How Should Tax Be Calculated?
+                </span>
+                <TaxModeExplainer
+                  currency={business.currency}
+                  taxLabel={business.taxLabel}
+                  taxRate={business.taxRate}
+                  taxInclusive={Boolean(business.taxInclusive)}
+                  onChange={(next) => onUpdateBusiness({ taxInclusive: next })}
                 />
-              </label>
+              </div>
             </div>
           </section>
 

@@ -49,6 +49,7 @@ import { DOCUMENT_LANGUAGES, normalizeDocLanguage } from '../utils/docLanguages'
 import { resizeJobPhotoFile } from '../utils/imageResize';
 import { JobTimerWidget } from './JobTimerWidget';
 import { TermsSnippetsBar } from './TermsSnippetsBar';
+import { TaxModeExplainer } from './TaxModeExplainer';
 
 const MAX_PHOTOS_PER_DOC = 8;
 
@@ -180,6 +181,7 @@ export function QuoteBuilder({
     Array.isArray(existingDoc?.photos) ? existingDoc.photos : []
   );
   const [savedItemIds, setSavedItemIds] = useState<Set<string>>(() => new Set());
+  const [showTaxLangOptions, setShowTaxLangOptions] = useState(false);
   const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [error, setError] = useState('');
@@ -1058,31 +1060,6 @@ export function QuoteBuilder({
                 </select>
               </div>
 
-              <div className="col-span-2">
-                <label
-                  htmlFor="quote-language-select"
-                  className="label-text flex items-center gap-1"
-                >
-                  <Globe className="h-3 w-3 text-blue-600" />
-                  PDF &amp; Email Language
-                </label>
-                <select
-                  id="quote-language-select"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value as DocumentLanguage)}
-                  className="input-field font-semibold text-xs sm:text-sm"
-                >
-                  {DOCUMENT_LANGUAGES.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.nativeName}
-                      {lang.nativeName !== lang.englishName
-                        ? ` (${lang.englishName})`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               <div>
                 <label htmlFor="quote-issue-date" className="label-text">
                   Issue Date
@@ -1139,24 +1116,84 @@ export function QuoteBuilder({
                 />
               </div>
 
-              <div className="col-span-2">
-                <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 cursor-pointer">
-                  <div>
-                    <span className="text-xs font-semibold text-slate-800 block">
-                      Prices Include Tax (Tax-Inclusive)
-                    </span>
-                    <span className="text-[10.5px] text-slate-500 block">
-                      e.g. UK/EU/AU VAT or GST already built into line prices
-                    </span>
+              {/* Protected Tax Mode & Language Summary Strip (prevents accidental thumb taps) */}
+              <div className="col-span-2 space-y-2.5">
+                <div
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                    taxInclusive && taxRate > 0
+                      ? 'border-amber-300 bg-amber-50/80'
+                      : 'border-slate-200 bg-slate-50/80'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p
+                      className={`text-xs font-bold ${
+                        taxInclusive && taxRate > 0
+                          ? 'text-amber-950'
+                          : 'text-slate-800'
+                      }`}
+                    >
+                      {taxRate <= 0
+                        ? 'No Tax (0%)'
+                        : taxInclusive
+                        ? `${taxLabel || 'Tax'} Included in Prices`
+                        : `${taxLabel || 'Tax'} Added on Top`}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      PDF &amp; Email:{' '}
+                      {DOCUMENT_LANGUAGES.find((l) => l.code === language)
+                        ?.nativeName || 'English'}
+                    </p>
                   </div>
-                  <input
-                    id="quote-tax-inclusive-toggle"
-                    type="checkbox"
-                    checked={taxInclusive}
-                    onChange={(e) => setTaxInclusive(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
-                  />
-                </label>
+                  <button
+                    type="button"
+                    id="toggle-tax-lang-options-btn"
+                    onClick={() => setShowTaxLangOptions((prev) => !prev)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50 shrink-0"
+                  >
+                    {showTaxLangOptions ? 'Done' : 'Change'}
+                  </button>
+                </div>
+
+                {showTaxLangOptions && (
+                  <div className="rounded-2xl border border-blue-200/80 bg-blue-50/30 p-3 space-y-3">
+                    <TaxModeExplainer
+                      currency={currency}
+                      taxLabel={taxLabel}
+                      taxRate={taxRate}
+                      taxInclusive={taxInclusive}
+                      onChange={setTaxInclusive}
+                      compact
+                    />
+
+                    <div>
+                      <label
+                        htmlFor="quote-language-select"
+                        className="label-text flex items-center gap-1"
+                      >
+                        <Globe className="h-3 w-3 text-blue-600" />
+                        PDF &amp; Email Language (This Document)
+                      </label>
+                      <select
+                        id="quote-language-select"
+                        value={language}
+                        onChange={(e) =>
+                          setLanguage(e.target.value as DocumentLanguage)
+                        }
+                        className="input-field font-semibold text-xs"
+                      >
+                        {DOCUMENT_LANGUAGES.map((lang) => (
+                          <option key={lang.code} value={lang.code}>
+                            {lang.nativeName}
+                            {lang.nativeName !== lang.englishName
+                              ? ` (${lang.englishName})`
+                              : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Optional Discount */}
