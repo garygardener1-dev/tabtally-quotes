@@ -5,7 +5,7 @@ import { authorizeNativeGoogleDrive, isNativeAndroid } from './nativeShare';
 export const BACKUP_FILENAME = 'tabtally-quotes-backup.json';
 export const DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 export const DEFAULT_GOOGLE_CLIENT_ID =
-  '552122589767-7a14itns7khlciamrklff3o74n4g73l0.apps.googleusercontent.com';
+  '143074456480-uevaqem7p1cmrqvispaqmjr2f62j2c4b.apps.googleusercontent.com';
 
 declare global {
   interface Window {
@@ -41,7 +41,7 @@ export interface DriveSession {
   expiresAt: number;
 }
 
-const DRIVE_SESSION_STORAGE_KEY = 'tabtally_drive_session_v1';
+const DRIVE_SESSION_STORAGE_KEY = 'tabtally_drive_session_v2';
 
 export function loadSavedDriveSession(): DriveSession | null {
   try {
