@@ -3,7 +3,9 @@ package com.tabtallystudio.quotes;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.WebView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -57,5 +59,25 @@ public class MainActivity extends BridgeActivity {
             controller.setAppearanceLightStatusBars(true);
             controller.setAppearanceLightNavigationBars(true);
         }
+
+        // Route Android hardware/gesture Back presses into the app first (closes modals/detail views/tabs before backgrounding)
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) {
+                    moveTaskToBack(true);
+                    return;
+                }
+                webView.evaluateJavascript(
+                    "(function(){ return typeof window.__tabtallyHandleBack === 'function' ? Boolean(window.__tabtallyHandleBack()) : false; })()",
+                    result -> {
+                        if (!"true".equals(result)) {
+                            moveTaskToBack(true);
+                        }
+                    }
+                );
+            }
+        });
     }
 }

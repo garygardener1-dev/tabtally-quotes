@@ -18,6 +18,7 @@ import type {
   ToastItem,
 } from './types';
 import {
+  createInitialAppData,
   createSampleClients,
   createSampleInvoices,
   createSampleQuotes,
@@ -85,6 +86,7 @@ import { InstallModal } from './components/InstallModal';
 import { SendEmailModal } from './components/SendEmailModal';
 import { ShareMessageModal } from './components/ShareMessageModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
+import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 import { UserGuideModal } from './components/UserGuideModal';
 import {
   QuickSetupModal,
@@ -131,6 +133,7 @@ export default function App() {
     () => data.setupCompleted === false
   );
   const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [emailModal, setEmailModal] = useState<{
     open: boolean;
     kind: 'quote' | 'invoice';
@@ -1949,9 +1952,141 @@ export default function App() {
     notify(
       'success',
       'Sample Data Restored',
-      '1 sample estimate and 1 sample invoice are ready to explore (never count against your free limit).'
+      '1 sample estimate and 1 sample invoice are ready to explore anytime.'
     );
   };
+
+  const handleEraseAllLocalData = () => {
+    const confirmed = window.confirm(
+      'Erase ALL local data on this device?\n\n' +
+        'This permanently deletes all quotes, estimates, invoices, clients, business profile details, logos, signatures, and job photos stored on this device, and disconnects Google Drive here.\n\n' +
+        'Tip: Export a local backup first if you want a copy. Any existing Google Drive backup is left untouched unless removed in Google Drive Settings.'
+    );
+    if (!confirmed) return;
+
+    if (driveSession?.accessToken) {
+      revokeGoogleDriveToken(driveSession.accessToken);
+    }
+    clearSavedDriveSession();
+    setDriveSessionState(null);
+    setCloudError(null);
+    setCloudStatus(isOnline ? 'disconnected' : 'offline');
+
+    setData((prev) => {
+      const fresh = createInitialAppData();
+      const cleared: AppData = {
+        ...fresh,
+        // Keep original trial/subscription entitlement metadata while wiping all user content
+        isPro: prev.isPro,
+        trialStartedAt: prev.trialStartedAt || fresh.trialStartedAt,
+        proSubscription: prev.proSubscription,
+        setupCompleted: true,
+        clients: [],
+        quotes: [],
+        invoices: [],
+      };
+      saveAppData(cleared);
+      return cleared;
+    });
+    setScreen({ type: 'list' });
+    setActiveTab('quotes');
+    notify(
+      'info',
+      'Local Data Erased',
+      'All local quotes, invoices, clients, and business info have been removed from this device.'
+    );
+  };
+
+  // Handle Android hardware / gesture Back button (called from MainActivity.java)
+  useEffect(() => {
+    const win = window as Window & { __tabtallyHandleBack?: () => boolean };
+    win.__tabtallyHandleBack = () => {
+      // 1. Close top-level modals first
+      if (privacyModalOpen) {
+        setPrivacyModalOpen(false);
+        return true;
+      }
+      if (disclaimerModalOpen) {
+        setDisclaimerModalOpen(false);
+        return true;
+      }
+      if (userGuideOpen) {
+        setUserGuideOpen(false);
+        return true;
+      }
+      if (installModalOpen) {
+        setInstallModalOpen(false);
+        return true;
+      }
+      if (upgradeModal.open) {
+        setUpgradeModal({ open: false });
+        return true;
+      }
+      if (emailModal.open) {
+        setEmailModal({
+          open: false,
+          kind: 'quote',
+          doc: null,
+          mode: 'default',
+          asReceipt: false,
+        });
+        return true;
+      }
+      if (shareModal.open) {
+        setShareModal({ open: false, kind: 'quote', doc: null });
+        return true;
+      }
+      if (quickSetupOpen) {
+        setData((prev) =>
+          prev.setupCompleted ? prev : { ...prev, setupCompleted: true }
+        );
+        setQuickSetupOpen(false);
+        return true;
+      }
+
+      // 2. Close any child modal / photo lightbox (Revenue Summary, Signature Pad, Photo Preview, etc.)
+      const closeBtns = document.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button[aria-label^="Close" i], button[aria-label="Close photo preview"]'
+      );
+      if (closeBtns.length > 0) {
+        closeBtns[closeBtns.length - 1].click();
+        return true;
+      }
+
+      // 3. Navigate back from detail / builder screens to the list
+      if (screen.type === 'invoice-builder' && screen.invoice) {
+        setScreen({ type: 'invoice-detail', invoiceId: screen.invoice.id });
+        return true;
+      }
+      if (screen.type !== 'list') {
+        setScreen({ type: 'list' });
+        return true;
+      }
+
+      // 4. Return to Quotes home tab from another tab before backgrounding the app
+      if (activeTab !== 'quotes') {
+        setActiveTab('quotes');
+        return true;
+      }
+
+      return false;
+    };
+
+    return () => {
+      delete win.__tabtallyHandleBack;
+    };
+  }, [
+    privacyModalOpen,
+    disclaimerModalOpen,
+    userGuideOpen,
+    installModalOpen,
+    upgradeModal.open,
+    emailModal.open,
+    shareModal.open,
+    quickSetupOpen,
+    screen,
+    activeTab,
+  ]);
 
   const handleTriggerNativeInstall = async () => {
     if (!deferredPrompt) return;
@@ -2283,11 +2418,13 @@ export default function App() {
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}
             onResetSampleData={handleResetSampleData}
+            onEraseAllLocalData={handleEraseAllLocalData}
             onOpenUpgrade={openUpgrade}
             onOpenInstall={() => setInstallModalOpen(true)}
             onOpenUserGuide={() => setUserGuideOpen(true)}
             onOpenQuickSetup={() => setQuickSetupOpen(true)}
             onOpenDisclaimer={() => setDisclaimerModalOpen(true)}
+            onOpenPrivacyPolicy={() => setPrivacyModalOpen(true)}
             onNotify={notify}
           />
         )}
@@ -2297,7 +2434,7 @@ export default function App() {
       <footer className="border-t border-slate-200/80 bg-white/70 py-4 px-4 text-center text-xs text-slate-500 mb-16 md:mb-0">
         <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center sm:justify-between gap-2">
           <span>TabTally Quote &amp; Invoice &bull; Quotes, Estimates &amp; Invoices</span>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-4">
             <button
               type="button"
               id="footer-user-guide-btn"
@@ -2305,6 +2442,14 @@ export default function App() {
               className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
             >
               User Guide
+            </button>
+            <button
+              type="button"
+              id="footer-privacy-btn"
+              onClick={() => setPrivacyModalOpen(true)}
+              className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
+            >
+              Privacy Policy
             </button>
             <button
               type="button"
@@ -2451,6 +2596,11 @@ export default function App() {
       <DisclaimerModal
         isOpen={disclaimerModalOpen}
         onClose={() => setDisclaimerModalOpen(false)}
+      />
+
+      <PrivacyPolicyModal
+        isOpen={privacyModalOpen}
+        onClose={() => setPrivacyModalOpen(false)}
       />
 
       <UpgradeModal

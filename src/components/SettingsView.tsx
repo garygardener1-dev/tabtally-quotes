@@ -90,11 +90,13 @@ interface SettingsViewProps {
   onExportJson: () => void;
   onImportJson: (file: File) => Promise<void>;
   onResetSampleData: () => void;
+  onEraseAllLocalData: () => void;
   onOpenUpgrade: (reason?: string) => void;
   onOpenInstall: () => void;
   onOpenUserGuide: () => void;
   onOpenQuickSetup: () => void;
   onOpenDisclaimer: () => void;
+  onOpenPrivacyPolicy: () => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
 
@@ -124,11 +126,13 @@ export function SettingsView({
   onExportJson,
   onImportJson,
   onResetSampleData,
+  onEraseAllLocalData,
   onOpenUpgrade,
   onOpenInstall,
   onOpenUserGuide,
   onOpenQuickSetup,
   onOpenDisclaimer,
+  onOpenPrivacyPolicy,
   onNotify,
 }: SettingsViewProps) {
   const [internalSection, setInternalSection] =
@@ -1324,15 +1328,26 @@ export function SettingsView({
             <p className="text-xs text-slate-600 leading-relaxed">
               TabTally Quote &amp; Invoice is an estimating and invoicing aid only. It does not process payments or verify third-party checkout links. Always review all line items, tax rates, currencies, totals, and payment links before sending documents to clients.
             </p>
-            <button
-              type="button"
-              id="settings-open-disclaimer-btn"
-              onClick={onOpenDisclaimer}
-              className="btn-secondary py-2 px-3.5 text-xs"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
-              View Full Disclaimer &amp; Terms
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                id="settings-open-disclaimer-btn"
+                onClick={onOpenDisclaimer}
+                className="btn-secondary py-2 px-3.5 text-xs"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+                View Full Disclaimer &amp; Terms
+              </button>
+              <button
+                type="button"
+                id="settings-open-privacy-btn"
+                onClick={onOpenPrivacyPolicy}
+                className="btn-secondary py-2 px-3.5 text-xs"
+              >
+                <Lock className="h-3.5 w-3.5 text-blue-600" />
+                Privacy Policy
+              </button>
+            </div>
           </section>
 
           </div>
@@ -1708,7 +1723,7 @@ export function SettingsView({
               <div>
                 <p className="text-sm font-semibold text-slate-800">Sample Data</p>
                 <p className="text-xs text-slate-500">
-                  Restore the 1 sample quote &amp; 1 sample invoice (never counts against free limit)
+                  Restore the 1 sample quote &amp; 1 sample invoice to explore anytime
                 </p>
               </div>
               <button
@@ -1720,6 +1735,37 @@ export function SettingsView({
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset Sample Data
               </button>
+            </div>
+
+            <div className="border-t border-slate-200 pt-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-800">
+                  Privacy &amp; Data Deletion
+                </p>
+                <p className="text-xs text-slate-500">
+                  Permanently remove all local quotes, invoices, clients, logos, and photos from this device
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  id="sync-open-privacy-btn"
+                  onClick={onOpenPrivacyPolicy}
+                  className="btn-secondary py-2 px-3 text-xs"
+                >
+                  <Lock className="h-3.5 w-3.5 text-blue-600" />
+                  Privacy Policy
+                </button>
+                <button
+                  type="button"
+                  id="erase-all-local-data-btn"
+                  onClick={onEraseAllLocalData}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Erase All Local Data
+                </button>
+              </div>
             </div>
           </section>
 

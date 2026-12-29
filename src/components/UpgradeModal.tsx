@@ -174,7 +174,7 @@ export function UpgradeModal({
                   {displayPrice}
                 </span>
                 <span className="text-xs font-semibold text-slate-600">
-                  USD / month
+                  {playPriceLabel ? '/ month' : 'USD / month'}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-600">
@@ -301,8 +301,8 @@ export function UpgradeModal({
             </div>
           )}
 
-          {/* Collapsible Promo / Testing Key */}
-          {!access.isSubscribed && (
+          {/* Collapsible Promo / Testing Key (Web only — Google Play uses built-in Play promo codes) */}
+          {!access.isSubscribed && !isAndroid && (
             <details className="border-t border-slate-200 pt-3">
               <summary className="cursor-pointer select-none flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700">
                 <KeyRound className="h-3.5 w-3.5 text-slate-400" />
